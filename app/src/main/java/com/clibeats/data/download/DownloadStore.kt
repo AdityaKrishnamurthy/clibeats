@@ -138,6 +138,10 @@ class DownloadStore
                         songId = entity.songId,
                         title = song?.title?.ifBlank { file.nameWithoutExtension } ?: file.nameWithoutExtension,
                         artist = song?.artist.orEmpty(),
+                        album = song?.album.orEmpty(),
+                        durationMs = song?.durationMs ?: 0L,
+                        artworkUrl = song?.artworkUrl,
+                        providerId = song?.providerId ?: "youtube_music",
                         file = file,
                         mimeType = entity.mimeType,
                     )
@@ -181,6 +185,10 @@ data class ExportableDownload(
     val songId: String,
     val title: String,
     val artist: String,
+    val album: String = "",
+    val durationMs: Long = 0L,
+    val artworkUrl: String? = null,
+    val providerId: String = "youtube_music",
     val file: File,
     val mimeType: String,
 )
