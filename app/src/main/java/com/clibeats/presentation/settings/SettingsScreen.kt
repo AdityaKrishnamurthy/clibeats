@@ -107,8 +107,11 @@ fun SettingsScreen(
     val downloadedItems by viewModel.downloadedSongItems.collectAsStateWithLifecycle()
     val shareFile by viewModel.shareFile.collectAsStateWithLifecycle()
     val localTrackCount by viewModel.localTrackCount.collectAsStateWithLifecycle()
+    val movingFromCache by viewModel.movingFromCache.collectAsStateWithLifecycle()
+    val moveMessage by viewModel.moveMessage.collectAsStateWithLifecycle()
 
     var folderToRemove by remember { mutableStateOf<String?>(null) }
+    var pendingMoveTarget by remember { mutableStateOf<MoveTarget?>(null) }
     var confirmClearDownloads by remember { mutableStateOf(false) }
     var confirmClearArtwork by remember { mutableStateOf(false) }
     var confirmClearSongs by remember { mutableStateOf(false) }
@@ -205,6 +208,24 @@ fun SettingsScreen(
                 viewModel.onLocalFolderPicked(uri)
             }
         }
+    val pickMoveFolder =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            val target = pendingMoveTarget
+            pendingMoveTarget = null
+            if (uri != null && target != null) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+                when (target) {
+                    MoveTarget.AllDownloads -> viewModel.moveDownloadsFromCache(uri)
+                    is MoveTarget.SingleDownload -> viewModel.moveDownloadsFromCache(uri, target.songId)
+                    MoveTarget.SongCache -> viewModel.moveSongCacheToFolder(uri)
+                }
+            }
+        }
     val exportLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             if (uri != null) viewModel.exportPlaylists(uri)
@@ -222,6 +243,7 @@ fun SettingsScreen(
 
     // The main list, or one section's page over it. Back (or tapping Settings again) returns to the list.
     var section by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
+    LaunchedEffect(section) { if (section == null) viewModel.clearMoveMessage() }
     BackHandler(enabled = section != null) { section = null }
     LaunchedEffect(backToListRequested) {
         if (backToListRequested) {
@@ -318,6 +340,15 @@ fun SettingsScreen(
                                         limit = viewModel.lyricsLimit,
                                         onClear = { confirmClearLyrics = true },
                                     ),
+                                moveCache =
+                                    MoveFromCacheUi(
+                                        isMoving = movingFromCache,
+                                        message = moveMessage,
+                                        onMoveAll = {
+                                            pendingMoveTarget = MoveTarget.SongCache
+                                            pickMoveFolder.launch(null)
+                                        },
+                                    ),
                             )
                         SettingsSection.BACKUP ->
                             BackupSettingsBlock(
@@ -336,6 +367,19 @@ fun SettingsScreen(
                                 downloadedBytes = downloadedBytes,
                                 onDeleteDownload = viewModel::deleteDownload,
                                 onClearAll = { confirmClearDownloads = true },
+                                moveCache =
+                                    MoveFromCacheUi(
+                                        isMoving = movingFromCache,
+                                        message = moveMessage,
+                                        onMoveAll = {
+                                            pendingMoveTarget = MoveTarget.AllDownloads
+                                            pickMoveFolder.launch(null)
+                                        },
+                                        onMoveSingle = { songId ->
+                                            pendingMoveTarget = MoveTarget.SingleDownload(songId)
+                                            pickMoveFolder.launch(null)
+                                        },
+                                    ),
                             )
                         SettingsSection.UPDATES -> UpdateSection()
                     }
@@ -343,6 +387,14 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+private sealed interface MoveTarget {
+    data object AllDownloads : MoveTarget
+
+    data class SingleDownload(val songId: String) : MoveTarget
+
+    data object SongCache : MoveTarget
 }
 
 private fun localMusicSummary(

@@ -127,6 +127,23 @@ class DownloadStore
             return finalFile
         }
 
+        suspend fun exportableDownloads(songIds: Set<String>? = null): List<ExportableDownload> =
+            withContext(Dispatchers.IO) {
+                downloadedTrackDao.getAll().mapNotNull { entity ->
+                    if (songIds != null && entity.songId !in songIds) return@mapNotNull null
+                    val file = File(entity.filePath)
+                    if (!file.isFile || file.length() <= 0L) return@mapNotNull null
+                    val song = songDao.getById(entity.songId)
+                    ExportableDownload(
+                        songId = entity.songId,
+                        title = song?.title?.ifBlank { file.nameWithoutExtension } ?: file.nameWithoutExtension,
+                        artist = song?.artist.orEmpty(),
+                        file = file,
+                        mimeType = entity.mimeType,
+                    )
+                }
+            }
+
         fun deletePartialFiles(hash: String) {
             partFile(hash).delete()
             chunksFile(hash).delete()
@@ -159,3 +176,11 @@ class DownloadStore
             private const val LEFTOVER_AGE_MS = 60_000L
         }
     }
+
+data class ExportableDownload(
+    val songId: String,
+    val title: String,
+    val artist: String,
+    val file: File,
+    val mimeType: String,
+)

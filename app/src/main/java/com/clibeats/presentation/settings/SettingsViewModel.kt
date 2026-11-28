@@ -81,6 +81,63 @@ class SettingsViewModel
             }
         }
 
+        private val _movingFromCache = MutableStateFlow(false)
+        val movingFromCache: StateFlow<Boolean> = _movingFromCache.asStateFlow()
+
+        private val _moveMessage = MutableStateFlow<String?>(null)
+        val moveMessage: StateFlow<String?> = _moveMessage.asStateFlow()
+
+        fun clearMoveMessage() {
+            _moveMessage.value = null
+        }
+
+        fun moveDownloadsFromCache(
+            treeUri: Uri,
+            songId: String? = null,
+        ) {
+            val manager = downloadManager ?: return
+            if (_movingFromCache.value) return
+            viewModelScope.launch {
+                _movingFromCache.value = true
+                _moveMessage.value = null
+                val result =
+                    runCatching {
+                        manager.moveDownloadsToFolder(treeUri, songId?.let(::setOf))
+                    }.getOrNull()
+                _movingFromCache.value = false
+                _moveMessage.value = formatMoveResult(result, emptyLabel = "No downloaded songs to move")
+            }
+        }
+
+        fun moveSongCacheToFolder(treeUri: Uri) {
+            val manager = downloadManager ?: return
+            if (_movingFromCache.value) return
+            viewModelScope.launch {
+                _movingFromCache.value = true
+                _moveMessage.value = null
+                val result =
+                    runCatching {
+                        manager.moveCachedSongsToFolder(treeUri)
+                    }.getOrNull()
+                _movingFromCache.value = false
+                _moveMessage.value = formatMoveResult(result, emptyLabel = "No full songs in streaming cache")
+            }
+        }
+
+        private fun formatMoveResult(
+            result: com.clibeats.data.download.MoveFromCacheResult?,
+            emptyLabel: String,
+        ): String =
+            when {
+                result == null -> "Move failed"
+                result.movedCount == 0 && result.failedCount == 0 -> emptyLabel
+                result.failedCount > 0 ->
+                    "Moved ${result.movedCount} song(s) to ${result.folderLabel}; ${result.failedCount} failed"
+                else ->
+                    "Moved ${result.movedCount} ${if (result.movedCount == 1) "song" else "songs"} " +
+                        "to ${result.folderLabel}"
+            }
+
         val artworkCacheMb: StateFlow<Int> =
             appPreferences.artworkCacheMb.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 128)
 

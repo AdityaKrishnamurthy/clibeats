@@ -57,6 +57,7 @@ class TrackDownloadManager
         private val onlineLyrics: dagger.Lazy<com.clibeats.data.lyrics.online.OnlineLyricsRepository>? = null,
         /** Keeps each downloaded song's cover with it (safe from clearing the cover cache). */
         private val covers: DownloadCovers? = null,
+        private val exporter: DownloadExporter? = null,
     ) {
         constructor(
             context: Context,
@@ -299,6 +300,15 @@ class TrackDownloadManager
             store.deletePartialFiles(store.hashFor(trackId))
             if (pending.remove(trackId) != null) publishPending()
             updateStatus(trackId, DownloadStatus.Idle)
+        }
+
+        suspend fun moveDownloadsToFolder(
+            treeUri: android.net.Uri,
+            songIds: Set<String>? = null,
+        ): MoveFromCacheResult? = exporter?.moveDownloads(treeUri, songIds, ::deleteDownload)
+
+        suspend fun moveCachedSongsToFolder(treeUri: android.net.Uri): MoveFromCacheResult? {
+            return exporter?.moveCachedSongs(treeUri)
         }
 
         suspend fun deleteDownload(trackId: String) {
