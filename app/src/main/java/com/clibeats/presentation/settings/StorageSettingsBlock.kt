@@ -62,6 +62,14 @@ internal fun formatMb(mb: Int): String =
 
 private fun trimZeros(number: String): String = if ('.' in number) number.trimEnd('0').trimEnd('.') else number
 
+/** State + action for moving cached/downloaded songs into a user-selected folder. */
+internal class MoveFromCacheUi(
+    val isMoving: Boolean = false,
+    val message: String? = null,
+    val onMoveAll: () -> Unit = {},
+    val onMoveSingle: (String) -> Unit = {},
+)
+
 /** Settings → Storage & cache: the two caches (with their limits) and saved lyrics. Downloads are separate. */
 @Suppress("LongParameterList", "LongMethod")
 @Composable
@@ -75,6 +83,7 @@ internal fun StorageSettingsBlock(
     onClearArtworkCache: () -> Unit,
     onClearSongCache: () -> Unit,
     lyrics: LyricsStorage = LyricsStorage(),
+    moveCache: MoveFromCacheUi = MoveFromCacheUi(),
 ) {
     val accent = LocalAccentColor.current
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -108,6 +117,24 @@ internal fun StorageSettingsBlock(
                 onSelect = onSongLimitChange,
                 onClear = onClearSongCache,
             )
+            if (cacheUsage.songBytes > 0L) {
+                TuiButton(
+                    text = if (moveCache.isMoving) "MOVING..." else "MOVE FROM CACHE",
+                    enabled = !moveCache.isMoving,
+                    onClick = moveCache.onMoveAll,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "Move cached songs to folder" },
+                )
+            }
+            moveCache.message?.let { message ->
+                Text(
+                    text = "> $message",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                )
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             CacheRow(
                 label = "Cover art",
@@ -131,13 +158,15 @@ internal fun StorageSettingsBlock(
     }
 }
 
-/** Settings → Downloads: every downloaded song, with removing one or all. Separate from the caches. */
+/** Settings → Downloads: every downloaded song, moving to a folder, or removing one or all. */
+@Suppress("LongMethod")
 @Composable
 internal fun DownloadsSettingsBlock(
     downloadedItems: List<DownloadedSongItem>,
     downloadedBytes: Long,
     onDeleteDownload: (String) -> Unit,
     onClearAll: () -> Unit,
+    moveCache: MoveFromCacheUi = MoveFromCacheUi(),
 ) {
     val accent = LocalAccentColor.current
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -150,23 +179,48 @@ internal fun DownloadsSettingsBlock(
             Text(text = formatSize(downloadedBytes), style = MaterialTheme.typography.headlineSmall, color = accent)
             Text(
                 text =
-                    "Saved for offline with their covers and lyrics. No size limit, and nothing here is removed " +
-                        "unless you remove it.",
+                    "Saved for offline with their covers and lyrics in app storage. Move them to any folder " +
+                        "on your phone as original audio files, or remove them here.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (downloadedItems.isNotEmpty()) {
                 TuiButton(
+                    text = if (moveCache.isMoving) "MOVING..." else "MOVE FROM CACHE",
+                    enabled = !moveCache.isMoving,
+                    onClick = moveCache.onMoveAll,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "Move downloaded songs to folder" },
+                )
+                TuiButton(
                     text = "DELETE ALL DOWNLOADS",
+                    enabled = !moveCache.isMoving,
                     onClick = onClearAll,
-                    modifier = Modifier.semantics { contentDescription = "Delete all downloaded songs" },
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "Delete all downloaded songs" },
+                )
+            }
+            moveCache.message?.let { message ->
+                Text(
+                    text = "> $message",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
                 )
             }
         }
         if (downloadedItems.isNotEmpty()) {
             SettingsPanel(label = "Songs") {
                 downloadedItems.forEach { item ->
-                    ManageDownloadItemRow(item = item, onDelete = { onDeleteDownload(item.songId) })
+                    ManageDownloadItemRow(
+                        item = item,
+                        onMove = { moveCache.onMoveSingle(item.songId) },
+                        onDelete = { onDeleteDownload(item.songId) },
+                        moveEnabled = !moveCache.isMoving,
+                    )
                 }
             }
         }
@@ -324,7 +378,10 @@ internal fun ManageDownloadsDialog(
 private fun ManageDownloadItemRow(
     item: DownloadedSongItem,
     onDelete: () -> Unit,
+    onMove: (() -> Unit)? = null,
+    moveEnabled: Boolean = true,
 ) {
+    val accent = LocalAccentColor.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -346,11 +403,25 @@ private fun ManageDownloadItemRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(
-            text = "[ REMOVE ]",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.clickable(onClick = onDelete).padding(4.dp),
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onMove != null) {
+                Text(
+                    text = "[ MOVE ]",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (moveEnabled) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier =
+                        Modifier
+                            .semantics { contentDescription = "Move ${item.title} to folder" }
+                            .clickable(enabled = moveEnabled, onClick = onMove)
+                            .padding(4.dp),
+                )
+            }
+            Text(
+                text = "[ REMOVE ]",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.clickable(onClick = onDelete).padding(4.dp),
+            )
+        }
     }
 }

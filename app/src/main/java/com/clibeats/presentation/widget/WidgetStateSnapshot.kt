@@ -1,0 +1,121 @@
+package com.clibeats.presentation.widget
+
+import android.content.Context
+import com.clibeats.domain.model.WidgetStyle
+import com.clibeats.presentation.theme.CliBeatsThemeMode
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+private const val WIDGET_PREFS_NAME = "clibeats_widget_cache"
+private const val KEY_SNAPSHOT_JSON = "snapshot_json"
+private const val DEFAULT_ACCENT_ARGB = 0xFF1DB954.toInt()
+internal const val WIDGET_PROGRESS_BUCKET_MS = 5_000L
+
+@Serializable
+data class WidgetStateSnapshot(
+    val trackId: String? = null,
+    val title: String = "",
+    val artist: String = "",
+    val sourceLabel: String = "",
+    val codecLabel: String = "",
+    val artworkUrl: String? = null,
+    val isPlaying: Boolean = false,
+    val isLiked: Boolean = false,
+    val outputLabel: String = "SPEAKER",
+    val themeModeName: String = CliBeatsThemeMode.DARK.name,
+    val accentArgb: Int = DEFAULT_ACCENT_ARGB,
+    val widgetStyleName: String = WidgetStyle.FROSTED_GLASS.name,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+) {
+    val hasTrack: Boolean
+        get() = !trackId.isNullOrBlank() && title.isNotBlank()
+
+    val themeMode: CliBeatsThemeMode
+        get() = CliBeatsThemeMode.entries.firstOrNull { it.name == themeModeName } ?: CliBeatsThemeMode.DARK
+
+    val widgetStyle: WidgetStyle
+        get() = WidgetStyle.fromName(widgetStyleName)
+
+    val progressFraction: Float
+        get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+
+    val progressBucket: Long
+        get() = (positionMs.coerceAtLeast(0L)) / WIDGET_PROGRESS_BUCKET_MS
+}
+
+/**
+ * Render deduplication key that quantizes [positionMs] into 5-second buckets so 500 ms
+ * playback ticks never trigger needless AppWidgetManager IPC updates.
+ */
+data class WidgetRenderKey(
+    val trackId: String?,
+    val title: String,
+    val artist: String,
+    val codecLabel: String,
+    val artworkUrl: String?,
+    val isPlaying: Boolean,
+    val isLiked: Boolean,
+    val outputLabel: String,
+    val themeModeName: String,
+    val accentArgb: Int,
+    val widgetStyleName: String,
+    val progressBucket: Long,
+    val durationMs: Long,
+)
+
+/** Subset key governing static visual assets (backdrop blur + artwork frame). */
+data class WidgetVisualAssetKey(
+    val trackId: String?,
+    val artworkUrl: String?,
+    val themeModeName: String,
+    val accentArgb: Int,
+    val widgetStyleName: String,
+    val isPlaying: Boolean,
+)
+
+fun WidgetStateSnapshot.toRenderKey(): WidgetRenderKey =
+    WidgetRenderKey(
+        trackId = trackId,
+        title = title,
+        artist = artist,
+        codecLabel = codecLabel,
+        artworkUrl = artworkUrl,
+        isPlaying = isPlaying,
+        isLiked = isLiked,
+        outputLabel = outputLabel,
+        themeModeName = themeModeName,
+        accentArgb = accentArgb,
+        widgetStyleName = widgetStyleName,
+        progressBucket = progressBucket,
+        durationMs = durationMs,
+    )
+
+fun WidgetStateSnapshot.toVisualAssetKey(effectiveAccentArgb: Int): WidgetVisualAssetKey =
+    WidgetVisualAssetKey(
+        trackId = trackId,
+        artworkUrl = artworkUrl,
+        themeModeName = themeModeName,
+        accentArgb = effectiveAccentArgb,
+        widgetStyleName = widgetStyleName,
+        isPlaying = isPlaying,
+    )
+
+object WidgetSnapshotStore {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun save(
+        context: Context,
+        snapshot: WidgetStateSnapshot,
+    ) {
+        val prefs = context.getSharedPreferences(WIDGET_PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_SNAPSHOT_JSON, json.encodeToString(snapshot)).apply()
+    }
+
+    fun load(context: Context): WidgetStateSnapshot {
+        val prefs = context.getSharedPreferences(WIDGET_PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SNAPSHOT_JSON, null) ?: return WidgetStateSnapshot()
+        return runCatching { json.decodeFromString<WidgetStateSnapshot>(raw) }.getOrElse { WidgetStateSnapshot() }
+    }
+}

@@ -52,6 +52,7 @@ internal fun ThemeSettingsBlock(
     onThemeModeChange: (CliBeatsThemeMode) -> Unit,
     onAccentColorChange: (AccentColor) -> Unit,
     onCustomAccentChange: (Color) -> Unit,
+    onWidgetStyleChange: (com.clibeats.domain.model.WidgetStyle) -> Unit = {},
 ) {
     val systemDark = isSystemInDarkTheme()
     val shownDark = uiState.themeMode.resolve(systemDark) != CliBeatsThemeMode.LIGHT
@@ -80,6 +81,9 @@ internal fun ThemeSettingsBlock(
                     onCustom = onCustomAccentChange,
                 )
             }
+            Spacer(Modifier.height(4.dp))
+            SectionLabel("HOME WIDGET STYLE")
+            WidgetStylePicker(selected = uiState.widgetStyle, onSelect = onWidgetStyleChange)
         }
     }
     if (creating) {
@@ -297,6 +301,40 @@ private fun RowScope.AccentSwatch(
             color = if (isSelected) currentAccent else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )
+    }
+}
+
+@Composable
+private fun WidgetStylePicker(
+    selected: com.clibeats.domain.model.WidgetStyle,
+    onSelect: (com.clibeats.domain.model.WidgetStyle) -> Unit,
+) {
+    val accent = LocalAccentColor.current
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        com.clibeats.domain.model.WidgetStyle.entries.forEach { style ->
+            val isSelected = style == selected
+            val label =
+                if (isSelected) {
+                    "[● ${style.displayName.uppercase()}]"
+                } else {
+                    "[ ${style.displayName.uppercase()} ]"
+                }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .border(
+                            1.dp,
+                            if (isSelected) accent else MaterialTheme.colorScheme.outlineVariant,
+                            SettingsShape,
+                        )
+                        .clickable(role = Role.RadioButton) { onSelect(style) }
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+            )
+        }
     }
 }
 

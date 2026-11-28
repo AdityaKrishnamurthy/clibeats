@@ -31,7 +31,53 @@ val PoppinsFamily =
         Font(R.font.poppins_bold, FontWeight.Bold),
     )
 
+/**
+ * Complete Material3 typography scale locked to [JetBrainsMonoFamily] so every role
+ * (including display, headline, titleSmall, and bodySmall) preserves the terminal aesthetic.
+ */
 val CliBeatsTypography = Typography(
+    displayLarge = TextStyle(
+        fontFamily = JetBrainsMonoFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 38.4.sp,
+        letterSpacing = 0.sp,
+    ),
+    displayMedium = TextStyle(
+        fontFamily = JetBrainsMonoFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 28.sp,
+        lineHeight = 33.6.sp,
+        letterSpacing = 0.sp,
+    ),
+    displaySmall = TextStyle(
+        fontFamily = JetBrainsMonoFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 24.sp,
+        lineHeight = 28.8.sp,
+        letterSpacing = 0.sp,
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = JetBrainsMonoFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 28.6.sp,
+        letterSpacing = 0.sp,
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = JetBrainsMonoFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = 0.sp,
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = JetBrainsMonoFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 18.sp,
+        lineHeight = 23.4.sp,
+        letterSpacing = 0.sp,
+    ),
     titleLarge = TextStyle(
         fontFamily = JetBrainsMonoFamily,
         fontWeight = FontWeight.SemiBold,
@@ -46,6 +92,13 @@ val CliBeatsTypography = Typography(
         lineHeight = 20.8.sp,
         letterSpacing = 0.sp,
     ),
+    titleSmall = TextStyle(
+        fontFamily = JetBrainsMonoFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 18.2.sp,
+        letterSpacing = 0.sp,
+    ),
     bodyLarge = TextStyle(
         fontFamily = JetBrainsMonoFamily,
         fontWeight = FontWeight.Normal,
@@ -58,6 +111,13 @@ val CliBeatsTypography = Typography(
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 18.2.sp,
+        letterSpacing = 0.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = JetBrainsMonoFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.8.sp,
         letterSpacing = 0.sp,
     ),
     labelLarge = TextStyle(

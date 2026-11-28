@@ -2,12 +2,13 @@ package com.clibeats.theme
 
 import androidx.compose.ui.unit.sp
 import com.clibeats.presentation.theme.CliBeatsTypography
+import com.clibeats.presentation.theme.JetBrainsMonoFamily
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Verifies all typography roles match UI-SPEC sp sizes and font weights.
- * Protects against accidental theme drift in future phases.
+ * Verifies all typography roles match UI-SPEC sp sizes and lock onto [JetBrainsMonoFamily].
+ * Protects against accidental theme drift or fallback to system sans-serif.
  */
 class CliBeatsTypographyTest {
     @Test
@@ -21,6 +22,11 @@ class CliBeatsTypographyTest {
     }
 
     @Test
+    fun titleSmall_is_14sp() {
+        assertEquals(14.sp, CliBeatsTypography.titleSmall.fontSize)
+    }
+
+    @Test
     fun bodyLarge_is_14sp() {
         assertEquals(14.sp, CliBeatsTypography.bodyLarge.fontSize)
     }
@@ -28,6 +34,11 @@ class CliBeatsTypographyTest {
     @Test
     fun bodyMedium_is_13sp() {
         assertEquals(13.sp, CliBeatsTypography.bodyMedium.fontSize)
+    }
+
+    @Test
+    fun bodySmall_is_12sp() {
+        assertEquals(12.sp, CliBeatsTypography.bodySmall.fontSize)
     }
 
     @Test
@@ -43,5 +54,30 @@ class CliBeatsTypographyTest {
     @Test
     fun labelSmall_is_10sp() {
         assertEquals(10.sp, CliBeatsTypography.labelSmall.fontSize)
+    }
+
+    @Test
+    fun allTypographyRolesUseJetBrainsMono() {
+        val styles =
+            listOf(
+                CliBeatsTypography.displayLarge,
+                CliBeatsTypography.displayMedium,
+                CliBeatsTypography.displaySmall,
+                CliBeatsTypography.headlineLarge,
+                CliBeatsTypography.headlineMedium,
+                CliBeatsTypography.headlineSmall,
+                CliBeatsTypography.titleLarge,
+                CliBeatsTypography.titleMedium,
+                CliBeatsTypography.titleSmall,
+                CliBeatsTypography.bodyLarge,
+                CliBeatsTypography.bodyMedium,
+                CliBeatsTypography.bodySmall,
+                CliBeatsTypography.labelLarge,
+                CliBeatsTypography.labelMedium,
+                CliBeatsTypography.labelSmall,
+            )
+        styles.forEach { style ->
+            assertEquals(JetBrainsMonoFamily, style.fontFamily)
+        }
     }
 }

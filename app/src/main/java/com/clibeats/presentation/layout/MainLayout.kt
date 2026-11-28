@@ -67,10 +67,18 @@ fun MainLayout(
     onOpenEqualizer: () -> Unit = {},
     /** True while the equalizer is on screen (it opens over the app, from Now Playing). */
     equalizerOpen: Boolean = false,
+    openNowPlayingRequested: Boolean = false,
+    onOpenNowPlayingHandled: () -> Unit = {},
     playerViewModel: PlayerViewModel = hiltViewModel(),
     content: @Composable () -> Unit = {},
 ) {
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(openNowPlayingRequested) {
+        if (openNowPlayingRequested) {
+            showNowPlaying = true
+            onOpenNowPlayingHandled()
+        }
+    }
     // The equalizer was opened from Now Playing: closing it goes back there, not to the screen underneath.
     var backToNowPlaying by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(equalizerOpen) {

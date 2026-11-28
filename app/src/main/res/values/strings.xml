@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Frosted terminal playback controls with waveform progress bar</string>
+    <string name="widget_artwork_cd">Track artwork</string>
+    <string name="widget_waveform_cd">Playback progress waveform</string>
+</resources>
