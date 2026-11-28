@@ -1,0 +1,264 @@
+@file:Suppress("MagicNumber")
+
+package com.clibeats.presentation.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.util.SizeF
+import android.view.View
+import android.widget.RemoteViews
+import com.clibeats.MainActivity
+import com.clibeats.R
+import com.clibeats.playback.service.PlaybackService
+import com.clibeats.presentation.player.formatTime
+import com.clibeats.presentation.theme.CliBeatsThemeMode
+
+enum class WidgetSizeBucket {
+    SMALL_SQUARE,
+    COMPACT_BAR,
+    MEDIUM_CARD,
+}
+
+private data class WidgetColors(
+    val primaryText: Int,
+    val secondaryText: Int,
+    val accentText: Int,
+)
+
+private const val COMPACT_MAX_HEIGHT_DP = 96
+private const val SMALL_MAX_WIDTH_DP = 180
+private const val REQ_OPEN_APP = 4100
+private const val REQ_PLAY_PAUSE = 4101
+private const val REQ_NEXT = 4102
+private const val REQ_PREV = 4103
+private const val REQ_LIKE = 4104
+
+private const val TEXT_PRIMARY_DARK = 0xFFF2F2F2.toInt()
+private const val TEXT_SECONDARY_DARK = 0xFFA8A8A8.toInt()
+private const val TEXT_PRIMARY_LIGHT = 0xFF111111.toInt()
+private const val TEXT_SECONDARY_LIGHT = 0xFF555555.toInt()
+
+/** Builds OEM-hardened, responsive RemoteViews across 2x2, 4x1, 4x2, and Idle states. */
+object CliBeatsWidgetRenderer {
+    fun buildResponsive(
+        context: Context,
+        snapshot: WidgetStateSnapshot,
+        assets: WidgetVisualAssets,
+        options: Bundle?,
+    ): RemoteViews {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val mapping =
+                mapOf(
+                    SizeF(110f, 110f) to buildForBucket(context, snapshot, assets, WidgetSizeBucket.SMALL_SQUARE),
+                    SizeF(240f, 56f) to buildForBucket(context, snapshot, assets, WidgetSizeBucket.COMPACT_BAR),
+                    SizeF(240f, 112f) to buildForBucket(context, snapshot, assets, WidgetSizeBucket.MEDIUM_CARD),
+                )
+            return RemoteViews(mapping)
+        }
+        return buildForBucket(context, snapshot, assets, resolveBucket(options))
+    }
+
+    internal fun resolveBucket(options: Bundle?): WidgetSizeBucket {
+        if (options == null) return WidgetSizeBucket.MEDIUM_CARD
+        val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
+        val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 120)
+        return when {
+            minH < COMPACT_MAX_HEIGHT_DP && minW >= SMALL_MAX_WIDTH_DP -> WidgetSizeBucket.COMPACT_BAR
+            minW < SMALL_MAX_WIDTH_DP -> WidgetSizeBucket.SMALL_SQUARE
+            else -> WidgetSizeBucket.MEDIUM_CARD
+        }
+    }
+
+    private fun colorsFor(snapshot: WidgetStateSnapshot): WidgetColors {
+        val isLight = snapshot.themeMode == CliBeatsThemeMode.LIGHT
+        return WidgetColors(
+            primaryText = if (isLight) TEXT_PRIMARY_LIGHT else TEXT_PRIMARY_DARK,
+            secondaryText = if (isLight) TEXT_SECONDARY_LIGHT else TEXT_SECONDARY_DARK,
+            accentText = WidgetBackdropRenderer.ensureReadableAccent(snapshot.accentArgb, isLight),
+        )
+    }
+
+    private fun buildForBucket(
+        context: Context,
+        snapshot: WidgetStateSnapshot,
+        assets: WidgetVisualAssets,
+        bucket: WidgetSizeBucket,
+    ): RemoteViews {
+        val colors = colorsFor(snapshot)
+        if (!snapshot.hasTrack) return buildIdle(context, assets, colors)
+
+        val layoutId =
+            when (bucket) {
+                WidgetSizeBucket.SMALL_SQUARE -> R.layout.widget_clibeats_small
+                WidgetSizeBucket.COMPACT_BAR -> R.layout.widget_clibeats_compact
+                WidgetSizeBucket.MEDIUM_CARD -> R.layout.widget_clibeats_medium
+            }
+
+        val views = RemoteViews(context.packageName, layoutId)
+        views.setImageViewBitmap(R.id.widget_backdrop, assets.backdrop)
+        if (assets.framedArtwork != null) {
+            views.setImageViewBitmap(R.id.widget_artwork, assets.framedArtwork)
+        } else {
+            views.setImageViewResource(R.id.widget_artwork, R.drawable.ic_stat_clibeats)
+        }
+
+        val prefix = if (snapshot.isPlaying) "▸ " else "‖ "
+        views.setTextViewText(R.id.widget_title, "$prefix${snapshot.title}")
+        views.setTextColor(R.id.widget_title, colors.primaryText)
+
+        val subtitle =
+            if (bucket == WidgetSizeBucket.COMPACT_BAR && snapshot.codecLabel.isNotBlank()) {
+                "${snapshot.artist} · ${snapshot.codecLabel}"
+            } else {
+                snapshot.artist
+            }
+        views.setTextViewText(R.id.widget_artist, subtitle)
+        views.setTextColor(R.id.widget_artist, colors.secondaryText)
+
+        bindOptionalHeaders(views, snapshot, bucket, colors)
+        bindWaveform(views, snapshot, assets, bucket, colors.secondaryText)
+        bindControls(context, views, snapshot, bucket, colors)
+        views.setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent(context, openPlayer = true))
+        return views
+    }
+
+    private fun buildIdle(
+        context: Context,
+        assets: WidgetVisualAssets,
+        colors: WidgetColors,
+    ): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget_clibeats_idle)
+        views.setImageViewBitmap(R.id.widget_backdrop, assets.backdrop)
+        views.setTextColor(R.id.widget_idle_prompt, colors.secondaryText)
+        views.setTextColor(R.id.widget_idle_hint, colors.primaryText)
+        views.setTextColor(R.id.widget_btn_resume, colors.accentText)
+
+        views.setOnClickPendingIntent(
+            R.id.widget_btn_resume,
+            serviceActionPendingIntent(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, REQ_PLAY_PAUSE),
+        )
+        views.setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent(context, openPlayer = false))
+        return views
+    }
+
+    private fun bindOptionalHeaders(
+        views: RemoteViews,
+        snapshot: WidgetStateSnapshot,
+        bucket: WidgetSizeBucket,
+        colors: WidgetColors,
+    ) {
+        if (bucket == WidgetSizeBucket.MEDIUM_CARD || bucket == WidgetSizeBucket.SMALL_SQUARE) {
+            val prompt = if (snapshot.isPlaying) "> now_playing" else "> paused"
+            views.setTextViewText(R.id.widget_prompt, prompt)
+            views.setTextColor(R.id.widget_prompt, colors.secondaryText)
+        }
+        if (bucket == WidgetSizeBucket.MEDIUM_CARD) {
+            views.setTextViewText(R.id.widget_output_badge, "[ ${snapshot.outputLabel} ]")
+            views.setTextColor(R.id.widget_output_badge, colors.secondaryText)
+
+            val metaLine =
+                listOf(snapshot.sourceLabel, snapshot.codecLabel)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+            if (metaLine.isNotBlank()) {
+                views.setViewVisibility(R.id.widget_meta, View.VISIBLE)
+                views.setTextViewText(R.id.widget_meta, "[$metaLine]")
+                views.setTextColor(R.id.widget_meta, colors.accentText)
+            } else {
+                views.setViewVisibility(R.id.widget_meta, View.GONE)
+            }
+        }
+    }
+
+    private fun bindWaveform(
+        views: RemoteViews,
+        snapshot: WidgetStateSnapshot,
+        assets: WidgetVisualAssets,
+        bucket: WidgetSizeBucket,
+        secondaryText: Int,
+    ) {
+        if (bucket != WidgetSizeBucket.MEDIUM_CARD) return
+        val waveformBitmap = assets.waveformBar
+        if (waveformBitmap != null && snapshot.durationMs > 0L) {
+            views.setViewVisibility(R.id.widget_waveform_row, View.VISIBLE)
+            views.setImageViewBitmap(R.id.widget_waveform, waveformBitmap)
+            views.setTextViewText(R.id.widget_time_elapsed, formatTime(snapshot.positionMs))
+            views.setTextColor(R.id.widget_time_elapsed, secondaryText)
+            views.setTextViewText(R.id.widget_time_total, formatTime(snapshot.durationMs))
+            views.setTextColor(R.id.widget_time_total, secondaryText)
+        } else {
+            views.setViewVisibility(R.id.widget_waveform_row, View.GONE)
+        }
+    }
+
+    private fun bindControls(
+        context: Context,
+        views: RemoteViews,
+        snapshot: WidgetStateSnapshot,
+        bucket: WidgetSizeBucket,
+        colors: WidgetColors,
+    ) {
+        val playLabel =
+            when {
+                bucket == WidgetSizeBucket.MEDIUM_CARD && snapshot.isPlaying -> "[ ‖ PAUSE ]"
+                bucket == WidgetSizeBucket.MEDIUM_CARD -> "[ ▶ PLAY ]"
+                snapshot.isPlaying -> "[ ‖ ]"
+                else -> "[ ▶ ]"
+            }
+        views.setTextViewText(R.id.widget_btn_play_pause, playLabel)
+        views.setTextColor(R.id.widget_btn_play_pause, colors.accentText)
+        views.setOnClickPendingIntent(
+            R.id.widget_btn_play_pause,
+            serviceActionPendingIntent(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, REQ_PLAY_PAUSE),
+        )
+
+        if (bucket == WidgetSizeBucket.MEDIUM_CARD || bucket == WidgetSizeBucket.COMPACT_BAR) {
+            views.setTextColor(R.id.widget_btn_prev, colors.primaryText)
+            views.setTextColor(R.id.widget_btn_next, colors.primaryText)
+            views.setOnClickPendingIntent(
+                R.id.widget_btn_prev,
+                serviceActionPendingIntent(context, PlaybackService.ACTION_WIDGET_PREV, REQ_PREV),
+            )
+            views.setOnClickPendingIntent(
+                R.id.widget_btn_next,
+                serviceActionPendingIntent(context, PlaybackService.ACTION_WIDGET_NEXT, REQ_NEXT),
+            )
+        }
+
+        if (bucket == WidgetSizeBucket.MEDIUM_CARD || bucket == WidgetSizeBucket.SMALL_SQUARE) {
+            views.setTextViewText(R.id.widget_btn_like, if (snapshot.isLiked) "[ ♥ ]" else "[ ♡ ]")
+            views.setTextColor(R.id.widget_btn_like, if (snapshot.isLiked) colors.accentText else colors.primaryText)
+            views.setOnClickPendingIntent(
+                R.id.widget_btn_like,
+                serviceActionPendingIntent(context, PlaybackService.ACTION_WIDGET_TOGGLE_LIKE, REQ_LIKE),
+            )
+        }
+    }
+
+    private fun serviceActionPendingIntent(
+        context: Context,
+        action: String,
+        requestCode: Int,
+    ): PendingIntent {
+        val intent = Intent(context, PlaybackService::class.java).apply { this.action = action }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getForegroundService(context, requestCode, intent, flags)
+    }
+
+    private fun openAppPendingIntent(
+        context: Context,
+        openPlayer: Boolean,
+    ): PendingIntent {
+        val intent =
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(MainActivity.EXTRA_OPEN_NOW_PLAYING, openPlayer)
+            }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getActivity(context, REQ_OPEN_APP, intent, flags)
+    }
+}

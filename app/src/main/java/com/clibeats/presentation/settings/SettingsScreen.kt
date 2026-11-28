@@ -312,6 +312,7 @@ fun SettingsScreen(
                                 onThemeModeChange = viewModel::setThemeMode,
                                 onAccentColorChange = viewModel::setAccentColor,
                                 onCustomAccentChange = viewModel::setCustomAccent,
+                                onWidgetStyleChange = viewModel::setWidgetStyle,
                             )
                         SettingsSection.LOCAL_MUSIC ->
                             LocalLibrarySettingsBlock(

@@ -6,6 +6,7 @@ import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.clibeats.data.backup.LibrarySnapshotManager
+import com.clibeats.presentation.widget.WidgetUpdateCoordinator
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,12 +23,15 @@ class CLIBeatsApp :
 
     @Inject lateinit var snapshotManager: LibrarySnapshotManager
 
+    @Inject lateinit var widgetUpdateCoordinator: WidgetUpdateCoordinator
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
         // Before any YouTube request: charts and results follow the country the phone is in.
         com.clibeats.data.provider.dto.UserLocale.detectFrom(this)
+        widgetUpdateCoordinator.start()
         // Daily, silent safety net so an uninstall/reinstall doesn't lose the library.
         appScope.launch { runCatching { snapshotManager.snapshotIfDue() } }
     }

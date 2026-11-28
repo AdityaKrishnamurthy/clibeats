@@ -67,9 +67,11 @@ import kotlin.math.abs
 class MainActivity : ComponentActivity() {
     @Inject lateinit var incomingLinks: IncomingLinks
 
+    private var openNowPlayingRequested by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) handleLink(intent)
+        if (savedInstanceState == null) handleIntent(intent)
         enableEdgeToEdge()
         setContent {
             val themeViewModel: ThemeViewModel = hiltViewModel()
@@ -94,7 +96,11 @@ class MainActivity : ComponentActivity() {
                 when (onboardingDone) {
                     null -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                     false -> OnboardingScreen(currentTheme = themeState.mode)
-                    true -> AppContent()
+                    true ->
+                        AppContent(
+                            openNowPlayingRequested = openNowPlayingRequested,
+                            onOpenNowPlayingHandled = { openNowPlayingRequested = false },
+                        )
                 }
             }
         }
@@ -102,6 +108,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_NOW_PLAYING, false) == true) {
+            openNowPlayingRequested = true
+        }
         handleLink(intent)
     }
 
@@ -119,11 +132,18 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "CLIBeats opens songs, playlists and albums.", Toast.LENGTH_LONG).show()
         }
     }
+
+    companion object {
+        const val EXTRA_OPEN_NOW_PLAYING = "com.clibeats.extra.OPEN_NOW_PLAYING"
+    }
 }
 
 @Suppress("FunctionNaming", "LongMethod", "CyclomaticComplexMethod")
 @Composable
-private fun AppContent() {
+private fun AppContent(
+    openNowPlayingRequested: Boolean = false,
+    onOpenNowPlayingHandled: () -> Unit = {},
+) {
     val router = remember { AppRouter() }
     val tabs = MainTab.entries
     val pagerState = rememberPagerState(initialPage = router.activeTab.ordinal) { tabs.size }
@@ -256,6 +276,8 @@ private fun AppContent() {
             },
             onOpenEqualizer = { router.navigate(AppRoute.Equalizer) },
             equalizerOpen = router.currentRoute == AppRoute.Equalizer,
+            openNowPlayingRequested = openNowPlayingRequested,
+            onOpenNowPlayingHandled = onOpenNowPlayingHandled,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 HorizontalPager(

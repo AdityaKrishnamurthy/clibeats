@@ -1,5 +1,6 @@
 package com.clibeats.presentation.settings
 
+import com.clibeats.domain.model.WidgetStyle
 import com.clibeats.presentation.theme.Accent
 import com.clibeats.presentation.theme.CliBeatsThemeMode
 
@@ -11,4 +12,5 @@ data class SettingsUiState(
     // Theme engine
     val themeMode: CliBeatsThemeMode = CliBeatsThemeMode.DARK,
     val accentColor: Accent = Accent.DEFAULT,
+    val widgetStyle: WidgetStyle = WidgetStyle.FROSTED_GLASS,
 )

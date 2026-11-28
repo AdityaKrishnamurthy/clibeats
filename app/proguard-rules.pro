@@ -63,3 +63,8 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Home-screen AppWidget provider and cached snapshot serializer.
+-keep class com.clibeats.presentation.widget.CliBeatsWidgetProvider { *; }
+-keep class com.clibeats.presentation.widget.WidgetStateSnapshot { *; }
+-keep class com.clibeats.presentation.widget.WidgetStateSnapshot$$serializer { *; }

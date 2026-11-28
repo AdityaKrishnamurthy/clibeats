@@ -94,6 +94,7 @@ class AppPreferences
             val EQ_PRESET = stringPreferencesKey("eq_preset")
             val EQ_GAINS_DB = stringPreferencesKey("eq_gains_db")
             val EQ_PREAMP_DB = floatPreferencesKey("eq_preamp_db")
+            val WIDGET_STYLE = stringPreferencesKey("widget_style")
         }
 
         /**
@@ -423,6 +424,15 @@ class AppPreferences
 
         suspend fun setAccentColorName(name: String) {
             dataStore.edit { it[Keys.ACCENT_COLOR_NAME] = name }
+        }
+
+        val widgetStyle: Flow<com.clibeats.domain.model.WidgetStyle> =
+            dataStore.data.map {
+                com.clibeats.domain.model.WidgetStyle.fromName(it[Keys.WIDGET_STYLE])
+            }
+
+        suspend fun setWidgetStyle(style: com.clibeats.domain.model.WidgetStyle) {
+            dataStore.edit { it[Keys.WIDGET_STYLE] = style.name }
         }
 
         /** Settings → Equalizer: on/off, preset, per-band gains and pre-amp, restored with backups. */

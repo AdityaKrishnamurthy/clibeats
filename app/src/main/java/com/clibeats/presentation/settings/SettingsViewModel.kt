@@ -218,21 +218,26 @@ class SettingsViewModel
 
         val uiState: StateFlow<SettingsUiState> =
             combine(
-                appPreferences.cacheMaxMb,
-                appPreferences.highQualityStreaming,
-                appPreferences.mirrorBackupsToDownloads,
-                appPreferences.themeMode,
-                appPreferences.accentColorName,
-            ) { cacheMaxMb, highQuality, mirrorBackups, modeName, accentName ->
-                SettingsUiState(
-                    cacheMaxMb = cacheMaxMb,
-                    highQualityStreaming = highQuality,
-                    mirrorBackupsToDownloads = mirrorBackups,
-                    themeMode =
-                        CliBeatsThemeMode.entries.firstOrNull { it.name == modeName }
-                            ?: CliBeatsThemeMode.DARK,
-                    accentColor = Accent.fromStored(accentName),
-                )
+                combine(
+                    appPreferences.cacheMaxMb,
+                    appPreferences.highQualityStreaming,
+                    appPreferences.mirrorBackupsToDownloads,
+                    appPreferences.themeMode,
+                    appPreferences.accentColorName,
+                ) { cacheMaxMb, highQuality, mirrorBackups, modeName, accentName ->
+                    SettingsUiState(
+                        cacheMaxMb = cacheMaxMb,
+                        highQualityStreaming = highQuality,
+                        mirrorBackupsToDownloads = mirrorBackups,
+                        themeMode =
+                            CliBeatsThemeMode.entries.firstOrNull { it.name == modeName }
+                                ?: CliBeatsThemeMode.DARK,
+                        accentColor = Accent.fromStored(accentName),
+                    )
+                },
+                appPreferences.widgetStyle,
+            ) { base, widgetStyle ->
+                base.copy(widgetStyle = widgetStyle)
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000L),
@@ -293,6 +298,12 @@ class SettingsViewModel
         fun setCustomAccent(color: androidx.compose.ui.graphics.Color) {
             viewModelScope.launch {
                 appPreferences.setAccentColorName(Accent.toHex(color))
+            }
+        }
+
+        fun setWidgetStyle(style: com.clibeats.domain.model.WidgetStyle) {
+            viewModelScope.launch {
+                appPreferences.setWidgetStyle(style)
             }
         }
 

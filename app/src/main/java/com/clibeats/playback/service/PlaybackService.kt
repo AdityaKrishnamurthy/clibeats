@@ -101,6 +101,36 @@ class PlaybackService : MediaLibraryService() {
         addSession(session)
     }
 
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+    ): Int {
+        val result = super.onStartCommand(intent, flags, startId)
+        val action = intent?.action ?: return result
+        if (action.startsWith(WIDGET_ACTION_PREFIX)) {
+            // Immediately satisfy Android 12–16 FGS timeout when cold-started from a widget button tap.
+            librarySession?.let {
+                @Suppress("DEPRECATION")
+                onUpdateNotification(it)
+            }
+        }
+        when (action) {
+            ACTION_WIDGET_PLAY_PAUSE ->
+                afterRestore {
+                    if (player.isPlaying) playbackRepository.pause() else playbackRepository.play()
+                }
+            ACTION_WIDGET_NEXT -> afterRestore { playbackRepository.skipToNext() }
+            ACTION_WIDGET_PREV -> afterRestore { playbackRepository.skipToPrevious() }
+            ACTION_WIDGET_TOGGLE_LIKE ->
+                afterRestore {
+                    val current = playbackRepository.playbackState.value.currentTrack ?: return@afterRestore
+                    libraryRepository.toggleLike(current)
+                }
+        }
+        return result
+    }
+
     /**
      * The high-res cover landed after a smaller one was shown. The notification is simply redrawn, but the
      * lock screen and the media card only reload artwork when the song's metadata changes, so the current
@@ -462,14 +492,19 @@ class PlaybackService : MediaLibraryService() {
             .setMediaMetadata(item.mediaMetadata.buildUpon().setIsPlayable(true).setIsBrowsable(false).build())
             .build()
 
-    private companion object {
-        const val TAG = "CLIBeatsSession"
-        const val SHARP_ARTWORK = "hq"
-        const val RECENT_ROOT = AndroidAutoBrowser.RECENT_ROOT
-        const val REPEAT_ACTION = "clibeats.REPEAT"
-        val REPEAT_COMMAND = SessionCommand(REPEAT_ACTION, Bundle.EMPTY)
-        const val FAVORITE_ACTION = "clibeats.FAVORITE"
-        val FAVORITE_COMMAND = SessionCommand(FAVORITE_ACTION, Bundle.EMPTY)
+    companion object {
+        const val ACTION_WIDGET_PLAY_PAUSE = "com.clibeats.action.WIDGET_PLAY_PAUSE"
+        const val ACTION_WIDGET_NEXT = "com.clibeats.action.WIDGET_NEXT"
+        const val ACTION_WIDGET_PREV = "com.clibeats.action.WIDGET_PREV"
+        const val ACTION_WIDGET_TOGGLE_LIKE = "com.clibeats.action.WIDGET_TOGGLE_LIKE"
+        private const val WIDGET_ACTION_PREFIX = "com.clibeats.action.WIDGET_"
+        private const val TAG = "CLIBeatsSession"
+        private const val SHARP_ARTWORK = "hq"
+        private const val RECENT_ROOT = AndroidAutoBrowser.RECENT_ROOT
+        private const val REPEAT_ACTION = "clibeats.REPEAT"
+        private val REPEAT_COMMAND = SessionCommand(REPEAT_ACTION, Bundle.EMPTY)
+        private const val FAVORITE_ACTION = "clibeats.FAVORITE"
+        private val FAVORITE_COMMAND = SessionCommand(FAVORITE_ACTION, Bundle.EMPTY)
     }
 }
 

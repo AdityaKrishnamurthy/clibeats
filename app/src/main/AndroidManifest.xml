@@ -106,6 +106,18 @@
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
+        <!-- Home-screen frosted terminal widget (2x2, 4x1, 4x2 responsive RemoteViews). -->
+        <receiver
+            android:name=".presentation.widget.CliBeatsWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/clibeats_widget_info" />
+        </receiver>
+
         <!-- Media buttons / resume card restart playback through PlaybackService. -->
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
