@@ -316,7 +316,17 @@ class LocalMusicScanner
                 album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
                 durationMs =
                     retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                val picture = retriever.embeddedPicture
+                var picture = retriever.embeddedPicture
+                val needFallback =
+                    doc.name.substringAfterLast('.', "").lowercase() in WEBM_EXTENSIONS &&
+                        (title.isNullOrBlank() || artist.isNullOrBlank() || album.isNullOrBlank() || picture == null)
+                if (needFallback) {
+                    val webm = readWebmFallbackTags(uri)
+                    title = title?.takeIf { it.isNotBlank() } ?: webm?.title
+                    artist = artist?.takeIf { it.isNotBlank() } ?: webm?.artist
+                    album = album?.takeIf { it.isNotBlank() } ?: webm?.album
+                    if (picture == null) picture = webm?.coverArt
+                }
                 artworkPath = picture?.let { saveArtwork(id, it) }
                 // Cover removed from the file since the last scan: drop the old extracted copy.
                 if (picture == null) runCatching { artworkFileForId(id).delete() }
@@ -338,6 +348,17 @@ class LocalMusicScanner
                 cachedAt = doc.lastModified,
             )
         }
+
+        private fun readWebmFallbackTags(uri: Uri): com.clibeats.data.download.WebmTagData? =
+            runCatching {
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    java.io.FileInputStream(pfd.fileDescriptor).use { input ->
+                        com.clibeats.data.download.WebmTagWriter.readTags(
+                            com.clibeats.data.lyrics.ChannelSource(input.channel),
+                        )
+                    }
+                }
+            }.getOrNull()
 
         private fun fallbackEntity(
             doc: AudioDoc,
@@ -408,6 +429,7 @@ class LocalMusicScanner
             private const val DB_CHUNK = 500
             private val AUDIO_EXTENSIONS =
                 setOf("flac", "mp3", "wav", "m4a", "aac", "ogg", "oga", "opus", "alac", "weba", "mka")
+            private val WEBM_EXTENSIONS = setOf("weba", "webm", "mka")
 
             /** ExoPlayer has no AIFF reader: listing these would only add songs that fail to play. */
             private val UNPLAYABLE_EXTENSIONS = setOf("aiff", "aif", "aifc")
