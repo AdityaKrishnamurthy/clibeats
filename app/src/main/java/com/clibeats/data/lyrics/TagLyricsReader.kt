@@ -6,6 +6,7 @@
     // Binary tag formats: a branch per field is the clearest way to read them.
     "CyclomaticComplexMethod",
     "NestedBlockDepth",
+    "LargeClass",
 )
 
 package com.clibeats.data.lyrics
@@ -64,6 +65,7 @@ class ChannelSource(
 /**
  * Finds the lyrics stored in an audio file's tags, without reading the audio:
  * - FLAC and Ogg (Opus / Vorbis): Vorbis comments `LYRICS`, `UNSYNCEDLYRICS` (and other `…LYRICS` fields).
+ * - WebM / Matroska (`weba`, `mka`, `webm`): EBML `Tags > Tag > SimpleTag` fields (`LYRICS`, `UNSYNCEDLYRICS`).
  * - MP3 (ID3v2.2–2.4): `USLT` frames and `TXXX` frames whose name contains "lyrics".
  * - M4A / MP4: the `©lyr` atom and iTunes freeform `----` atoms named "…LYRICS".
  *
@@ -82,6 +84,7 @@ object TagLyricsReader {
                     id3(source) + if (inner.startsWith("fLaC")) flac(source, id3Size.toLong()) else emptyList()
                 }
                 head.startsWith("OggS") -> ogg(source)
+                head.isEbml() -> webmLyrics(source)
                 head.size >= 8 && String(head, 4, 4, Charsets.ISO_8859_1) == "ftyp" -> mp4(source)
                 else -> emptyList()
             }
@@ -367,6 +370,148 @@ object TagLyricsReader {
             at += size
         }
     }
+
+    // ── WebM / Matroska (EBML Tags) ──
+
+    private fun webmLyrics(source: ByteSource): List<String> {
+        val segment = findEbmlSegment(source) ?: return emptyList()
+        val found = mutableListOf<Pair<String, String>>()
+        var pos = segment.first
+        var boxes = 0
+        while (pos < segment.second && boxes++ < MAX_BOXES) {
+            val el = readEbmlElementHeader(source, pos, segment.second) ?: break
+            if (el.id == EBML_TAGS_ID && el.size in 1L..MAX_TEXT_BYTES) {
+                val payload = source.read(el.dataStart, el.size.toInt())
+                val parsed = com.clibeats.data.download.WebmTagWriter.readTags(payload, 0, payload.size)
+                parsed?.lyrics?.takeIf { it.isNotBlank() }?.let { found += "LYRICS" to it }
+                // Also inspect nested SimpleTag lyrics directly in case multiple lyrics fields exist.
+                parseEbmlTagBlock(payload, found)
+            }
+            pos = el.dataEnd
+        }
+        return found
+            .distinctBy { it.second }
+            .sortedBy { lyricsFieldRank(it.first) }
+            .map { it.second }
+    }
+
+    private fun parseEbmlTagBlock(
+        payload: ByteArray,
+        out: MutableList<Pair<String, String>>,
+    ) {
+        val stream = ByteArraySource(payload)
+        var pos = 0L
+        while (pos < payload.size) {
+            val tagEl = readEbmlElementHeader(stream, pos, payload.size.toLong()) ?: break
+            if (tagEl.id == EBML_TAG_ID) {
+                var inner = tagEl.dataStart
+                while (inner < tagEl.dataEnd) {
+                    val simple = readEbmlElementHeader(stream, inner, tagEl.dataEnd) ?: break
+                    if (simple.id == EBML_SIMPLE_TAG_ID) {
+                        extractSimpleTag(payload, simple.dataStart.toInt(), simple.dataEnd.toInt())?.let {
+                            if (it.first.contains("LYRICS")) out += it
+                        }
+                    }
+                    inner = simple.dataEnd
+                }
+            }
+            pos = tagEl.dataEnd
+        }
+    }
+
+    private fun extractSimpleTag(
+        bytes: ByteArray,
+        start: Int,
+        end: Int,
+    ): Pair<String, String>? {
+        val stream = ByteArraySource(bytes)
+        var pos = start.toLong()
+        var name: String? = null
+        var value: String? = null
+        while (pos < end) {
+            val child = readEbmlElementHeader(stream, pos, end.toLong()) ?: break
+            when (child.id) {
+                EBML_TAG_NAME_ID ->
+                    name = String(bytes, child.dataStart.toInt(), child.size.toInt(), Charsets.UTF_8)
+                EBML_TAG_STRING_ID ->
+                    value = String(bytes, child.dataStart.toInt(), child.size.toInt(), Charsets.UTF_8)
+            }
+            pos = child.dataEnd
+        }
+        return if (!name.isNullOrBlank() && !value.isNullOrBlank()) {
+            name.trim().uppercase() to value
+        } else {
+            null
+        }
+    }
+
+    private data class EbmlHeader(
+        val id: Int,
+        val dataStart: Long,
+        val size: Long,
+        val dataEnd: Long,
+    )
+
+    private fun findEbmlSegment(source: ByteSource): Pair<Long, Long>? {
+        var pos = 0L
+        var hops = 0
+        while (pos < source.size && hops++ < 8) {
+            val hdr = readEbmlElementHeader(source, pos, source.size, allowUnknown = true) ?: return null
+            if (hdr.id == EBML_SEGMENT_ID) return hdr.dataStart to hdr.dataEnd
+            if (hdr.id != EBML_ROOT_ID || hdr.size < 0L) return null
+            pos = hdr.dataEnd
+        }
+        return null
+    }
+
+    private fun readEbmlElementHeader(
+        source: ByteSource,
+        pos: Long,
+        limit: Long,
+        allowUnknown: Boolean = false,
+    ): EbmlHeader? {
+        val raw = source.read(pos, 16)
+        if (raw.size < 2) return null
+        val firstId = raw[0].toInt() and 0xFF
+        val idLen = if (firstId == 0) -1 else Integer.numberOfLeadingZeros(firstId) - 23
+        if (idLen !in 1..4 || idLen >= raw.size) return null
+        var id = 0
+        for (i in 0 until idLen) id = (id shl 8) or (raw[i].toInt() and 0xFF)
+
+        val firstSz = raw[idLen].toInt() and 0xFF
+        val szLen = if (firstSz == 0) -1 else Integer.numberOfLeadingZeros(firstSz) - 23
+        if (szLen !in 1..8 || idLen + szLen > raw.size) return null
+        val mask = (1 shl (8 - szLen)) - 1
+        var size = (firstSz and mask).toLong()
+        var allOnes = size == mask.toLong()
+        for (i in 1 until szLen) {
+            val b = raw[idLen + i].toInt() and 0xFF
+            if (b != 0xFF) allOnes = false
+            size = (size shl 8) or b.toLong()
+        }
+        val dataStart = pos + idLen + szLen
+        if (allOnes) {
+            return if (allowUnknown) EbmlHeader(id, dataStart, -1L, limit) else null
+        }
+        val end = minOf(limit, dataStart + size)
+        if (end < dataStart) return null
+        return EbmlHeader(id, dataStart, size, end)
+    }
+
+    private fun ByteArray.isEbml(): Boolean =
+        size >= 4 &&
+            this[0] == 0x1A.toByte() &&
+            this[1] == 0x45.toByte() &&
+            this[2] == 0xDF.toByte() &&
+            this[3] == 0xA3.toByte()
+
+    private const val EBML_ROOT_ID = 0x1A45DFA3
+    private const val EBML_SEGMENT_ID = 0x18538067
+    private const val EBML_TAGS_ID = 0x1254C367
+    private const val EBML_TAG_ID = 0x7373
+    private const val EBML_SIMPLE_TAG_ID = 0x67C8
+    private const val EBML_TAG_NAME_ID = 0x45A3
+    private const val EBML_TAG_STRING_ID = 0x4487
 
     // ── bytes ──
 

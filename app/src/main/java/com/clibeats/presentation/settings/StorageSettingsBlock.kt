@@ -180,7 +180,7 @@ internal fun DownloadsSettingsBlock(
             Text(
                 text =
                     "Saved for offline with their covers and lyrics in app storage. Move them to any folder " +
-                        "on your phone as original audio files, or remove them here.",
+                        "on your phone with artist details, cover art, and lyrics compiled in, or remove them here.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -1,5 +1,12 @@
 // ForbiddenImport: data-layer self-imports are legitimate
-@file:Suppress("ForbiddenImport", "TooGenericExceptionCaught", "ReturnCount")
+@file:Suppress(
+    "ForbiddenImport",
+    "TooGenericExceptionCaught",
+    "ReturnCount",
+    "LongParameterList",
+    "TooManyFunctions",
+    "LargeClass",
+)
 @file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 
 package com.clibeats.data.download
@@ -11,12 +18,23 @@ import androidx.media3.common.C
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
+import coil.ImageLoader
 import com.clibeats.data.cache.MediaCaches
 import com.clibeats.data.local.dao.SongDao
+import com.clibeats.data.lyrics.LrcFormatter
+import com.clibeats.data.lyrics.online.OnlineLyricsRepository
+import com.clibeats.data.lyrics.online.OnlineLyricsResult
+import com.clibeats.domain.model.Track
+import com.clibeats.util.ARTWORK_FULL_PX
+import com.clibeats.util.ARTWORK_THUMB_PX
+import com.clibeats.util.artworkUrlFor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -37,9 +55,9 @@ data class ExportSpec(
 )
 
 /**
- * Exports untouched (lossless bit-for-bit) audio files from CLIBeats' private downloads storage
- * or Media3 streaming cache into a user-selected SAF directory, removing internal copies only after
- * verifying the written byte count.
+ * Compiles track metadata (title, artist, album, cover art, and lyrics) directly into exported
+ * audio files from CLIBeats' private downloads storage or Media3 streaming cache before writing to
+ * a user-selected SAF directory, removing internal copies only after verifying the written bytes.
  */
 @Singleton
 class DownloadExporter
@@ -49,6 +67,10 @@ class DownloadExporter
         private val store: DownloadStore,
         private val songDao: SongDao,
         private val mediaCaches: dagger.Lazy<MediaCaches>? = null,
+        private val onlineLyrics: dagger.Lazy<OnlineLyricsRepository>? = null,
+        private val downloadCovers: DownloadCovers? = null,
+        private val imageLoader: dagger.Lazy<ImageLoader>? = null,
+        private val okHttpClient: OkHttpClient? = null,
     ) {
         suspend fun moveDownloads(
             treeUri: Uri,
@@ -69,7 +91,7 @@ class DownloadExporter
                     val spec = resolveExportSpec(item.file, item.mimeType)
                     val baseName = sanitizeBaseName(item.title, item.artist)
                     val targetName = uniqueFileName(baseName, spec.extension, existingNames)
-                    val ok = copyFileToTree(item.file, parentDocUri, spec.mimeType, targetName)
+                    val ok = exportDownloadWithMetadata(item, spec, parentDocUri, targetName)
                     if (ok) {
                         existingNames.add(targetName.lowercase())
                         onTrackRemoved(item.songId)
@@ -80,6 +102,35 @@ class DownloadExporter
                 }
                 MoveFromCacheResult(movedCount = moved, failedCount = failed, folderLabel = labelFor(treeUri))
             }
+
+        private suspend fun exportDownloadWithMetadata(
+            item: ExportableDownload,
+            spec: ExportSpec,
+            parentDocUri: Uri,
+            targetName: String,
+        ): Boolean {
+            val track =
+                Track(
+                    id = item.songId,
+                    title = item.title,
+                    artist = item.artist,
+                    album = item.album,
+                    durationMs = item.durationMs,
+                    artworkUrl = item.artworkUrl,
+                    streamUrl = null,
+                    providerId = item.providerId,
+                )
+            val tempFile = File(context.cacheDir, "export_dl_${System.nanoTime()}.${spec.extension}")
+            return try {
+                item.file.copyTo(tempFile, overwrite = true)
+                compileMetadata(tempFile, track)
+                copyFileToTree(tempFile, parentDocUri, spec.mimeType, targetName)
+            } catch (_: Exception) {
+                false
+            } finally {
+                tempFile.delete()
+            }
+        }
 
         suspend fun moveCachedSongs(treeUri: Uri): MoveFromCacheResult =
             withContext(Dispatchers.IO) {
@@ -123,6 +174,18 @@ class DownloadExporter
                 val song = songId?.let { songDao.getById(it) }
                 val title = song?.title?.ifBlank { null } ?: "Cached_Track_$fallbackIndex"
                 val artist = song?.artist.orEmpty()
+                val track =
+                    Track(
+                        id = song?.id ?: songId ?: key,
+                        title = title,
+                        artist = artist,
+                        album = song?.album.orEmpty(),
+                        durationMs = song?.durationMs ?: 0L,
+                        artworkUrl = song?.artworkUrl,
+                        streamUrl = null,
+                        providerId = song?.providerId ?: "youtube_music",
+                    )
+                compileMetadata(tempFile, track)
                 val spec = resolveExportSpec(tempFile, format.mimeType, fallbackFormat = format)
                 val targetName = uniqueFileName(sanitizeBaseName(title, artist), spec.extension, existingNames)
                 if (copyFileToTree(tempFile, parentDocUri, spec.mimeType, targetName)) {
@@ -134,6 +197,67 @@ class DownloadExporter
                 }
             } finally {
                 tempFile.delete()
+            }
+        }
+
+        private suspend fun compileMetadata(
+            targetFile: File,
+            track: Track,
+        ) {
+            val lrcText = resolveLyricsText(track)
+            val coverBytes = resolveCoverBytes(track.artworkUrl)
+            val meta =
+                AudioExportMetadata(
+                    title = track.title,
+                    artist = track.artist,
+                    album = track.album,
+                    albumArtist = track.artist,
+                    lyrics = lrcText,
+                    coverArt = coverBytes,
+                )
+            AudioTagWriter.write(targetFile, meta)
+        }
+
+        private suspend fun resolveLyricsText(track: Track): String? {
+            val repo = onlineLyrics?.get() ?: return null
+            val cached = runCatching { repo.cached(track) }.getOrNull()
+            val lyrics =
+                cached ?: if (track.title.isNotBlank() && track.providerId != "local") {
+                    withTimeoutOrNull(LYRICS_FETCH_TIMEOUT_MS) {
+                        (repo.lyricsFor(track) as? OnlineLyricsResult.Found)?.lyrics
+                    }
+                } else {
+                    null
+                }
+            return lyrics?.let { LrcFormatter.format(it, track.title, track.artist, track.album) }
+        }
+
+        @OptIn(coil.annotation.ExperimentalCoilApi::class)
+        private suspend fun resolveCoverBytes(artworkUrl: String?): ByteArray? {
+            val url = artworkUrl?.takeIf { it.isNotBlank() } ?: return null
+            downloadCovers?.fileFor(url)?.takeIf { it.isFile && it.length() > 0L }?.let { file ->
+                return runCatching { file.readBytes() }.getOrNull()
+            }
+            val diskCache = imageLoader?.get()?.diskCache
+            val keys = listOfNotNull(artworkUrlFor(url, ARTWORK_FULL_PX), artworkUrlFor(url, ARTWORK_THUMB_PX), url)
+            for (candidateKey in keys.distinct()) {
+                val cachedBytes =
+                    runCatching {
+                        diskCache?.openSnapshot(candidateKey)?.use { snapshot ->
+                            snapshot.data.toFile().takeIf { it.isFile && it.length() > 0L }?.readBytes()
+                        }
+                    }.getOrNull()
+                if (cachedBytes != null) return cachedBytes
+            }
+            if (!url.startsWith("http")) return null
+            val client = okHttpClient ?: return null
+            val fetchUrl = artworkUrlFor(url, ARTWORK_FULL_PX) ?: url
+            return withTimeoutOrNull(COVER_FETCH_TIMEOUT_MS) {
+                runCatching {
+                    client.newCall(Request.Builder().url(fetchUrl).build()).execute().use { resp ->
+                        if (resp.isSuccessful) resp.body?.bytes()?.takeIf { it.isNotEmpty() } else null
+                    }
+                }.getOrNull()
             }
         }
 
@@ -258,6 +382,8 @@ class DownloadExporter
             private const val BUFFER_SIZE = 64 * 1024
             private const val SNIFF_BYTES = 12
             private const val MAX_BASE_NAME = 120
+            private const val LYRICS_FETCH_TIMEOUT_MS = 4_000L
+            private const val COVER_FETCH_TIMEOUT_MS = 3_000L
             private val INVALID_FILENAME_CHARS = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]+")
 
             internal fun sanitizeBaseName(

@@ -1,3 +1,18 @@
+# CLIBeats v2.10.1 — Release Notes
+
+**Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.1.apk` (verify with `SHA256SUMS.txt`)
+
+Complete-song download reliability fix, plus artist details, cover art, and lyrics compiled directly into audio moved from cache or downloads.
+
+## Downloads reliability
+- **No partial 1 MiB or truncated downloads:** when a stream server responds to a range request without a total `Content-Range` size, CLIBeats now falls back to a full unranged `GET` instead of saving a 1 MiB slice, and cross-checks byte counts against stream `clen=` metadata before marking a track downloaded.
+
+## Compiled metadata & lyrics on export
+- **Artist details, cover art & lyrics baked into exported files:** moving songs with `[ MOVE FROM CACHE ]` (in **Settings → Downloads** or **Settings → Storage & cache**) compiles track title, artist, album, album artist, cover artwork, and synced/plain lyrics directly into `.m4a`, `.weba`/`.webm`, `.ogg`/`.opus`, `.flac`, and `.mp3` files before writing to your chosen folder.
+- **Native WebM/WebA local tag support:** CLIBeats' local library scanner and lyrics reader also parse embedded EBML/Matroska tags (`TITLE`, `ARTIST`, `ALBUM`, `LYRICS`, and cover attachments) directly from `.weba`/`.mka` files.
+
+---
+
 # CLIBeats v2.10.0 — Release Notes
 
 **Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.0.apk` (verify with `SHA256SUMS.txt`)
