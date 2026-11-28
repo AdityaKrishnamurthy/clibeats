@@ -17,6 +17,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.mockito.kotlin.mock
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 
 class DownloadStreamFetcherTest {
@@ -88,6 +89,87 @@ class DownloadStreamFetcherTest {
                 assertThat(server.requestCount).isEqualTo(1)
                 assertThat(partFile.readBytes()).isEqualTo(payload)
                 assertThat(percents.last()).isEqualTo(100)
+            } finally {
+                server.shutdown()
+            }
+        }
+
+    @Test
+    fun `fetch falls back to full GET when 206 omits Content-Range total`() =
+        runTest {
+            val payload = ByteArray(1_500_000) { idx -> (idx % 199).toByte() }
+            val firstSlice = payload.copyOfRange(0, 1_048_576)
+            val dir = tempFolder.newFolder("dl_wildcard")
+            val partFile = File(dir, "track.part")
+            val chunksFile = File(dir, "track.chunks")
+
+            val server = MockWebServer()
+            server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse =
+                        if (request.getHeader("Range") != null) {
+                            MockResponse()
+                                .setResponseCode(206)
+                                .addHeader("Content-Range", "bytes 0-1048575/*")
+                                .addHeader("Content-Type", "audio/mp4")
+                                .setBody(Buffer().write(firstSlice))
+                        } else {
+                            MockResponse()
+                                .setResponseCode(200)
+                                .addHeader("Content-Type", "audio/mp4")
+                                .setBody(Buffer().write(payload))
+                        }
+                }
+            server.start()
+            try {
+                val fetcher = DownloadStreamFetcher(OkHttpClient(), streamResolver)
+                val format =
+                    fetcher.fetch(
+                        server.url("/videoplayback?clen=${payload.size}").toString(),
+                        partFile,
+                        chunksFile,
+                    ) {}
+
+                assertThat(format).isEqualTo(DownloadFormat("m4a", "audio/mp4"))
+                assertThat(server.requestCount).isEqualTo(2)
+                assertThat(partFile.readBytes()).isEqualTo(payload)
+            } finally {
+                server.shutdown()
+            }
+        }
+
+    @Test
+    fun `DownloadStreamFetcher rejects chunked 200 stream shorter than URL clen`() =
+        runTest {
+            val dir = tempFolder.newFolder("dl_clen_mismatch")
+            val partFile = File(dir, "track.part")
+            val chunksFile = File(dir, "track.chunks")
+            val truncated = ByteArray(500_000) { 7 }
+
+            val server = MockWebServer()
+            server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse =
+                        MockResponse()
+                            .setResponseCode(200)
+                            .addHeader("Content-Type", "audio/webm")
+                            .setChunkedBody(Buffer().write(truncated), 16_384)
+                }
+            server.start()
+            try {
+                val fetcher = DownloadStreamFetcher(OkHttpClient(), streamResolver)
+                var threw: IOException? = null
+                try {
+                    fetcher.fetch(
+                        server.url("/videoplayback?clen=3000000").toString(),
+                        partFile,
+                        chunksFile,
+                    ) {}
+                } catch (e: IOException) {
+                    threw = e
+                }
+                assertThat(threw).isNotNull()
+                assertThat(threw!!.message).contains("500000")
             } finally {
                 server.shutdown()
             }

@@ -120,46 +120,80 @@ class DownloadStreamFetcher
             }
         }
 
+        @Suppress("ReturnCount")
         private suspend fun fetchFresh(
             url: String,
             partFile: File,
             chunksFile: File,
             progress: Progress,
         ): DownloadFormat {
+            val urlClen = expectedLengthFromUrl(url)
+            val dest = DownloadRequest(url, partFile, chunksFile, progress)
             openRange(url, 0, CHUNK_BYTES - 1).use { response ->
-                val body = response.body
-                if (!response.isSuccessful || body == null) throw IOException("HTTP ${response.code}")
+                val body = requireBody(response)
                 val format = DownloadFormat.from(response.header("Content-Type"), url)
-                val total = if (response.code == HTTP_PARTIAL) totalFromContentRange(response) else -1L
-
-                if (response.code != HTTP_PARTIAL || total <= 0L) {
-                    val expectedBytes = body.contentLength()
-                    progress.total = expectedBytes
-                    val written = writeBody(body.byteStream(), partFile, progress)
-                    if (expectedBytes >= 0 && written != expectedBytes) {
-                        throw IOException("Download incomplete ($written/$expectedBytes bytes)")
-                    }
-                    return format
+                if (response.code != HTTP_PARTIAL) {
+                    val expected = resolveFullResponseLength(body.contentLength(), urlClen)
+                    return writeSingleChecked(body, partFile, format, expected, progress)
                 }
 
-                progress.total = total
-                val chunkLock = Any()
-                chunksFile.writeText("v1:$total:${format.extension}:${format.mimeType}\n")
-                RandomAccessFile(partFile, "rw").use { raf ->
-                    raf.setLength(total)
-                    val target = RangeTarget(url, raf.channel, chunksFile, chunkLock, progress)
-                    val firstLen = minOf(CHUNK_BYTES, total)
-                    writeRange(body.byteStream(), 0, firstLen, target)
-                    appendCompletedChunk(chunksFile, 0L, chunkLock)
+                // Never treat a 206 slice without a numeric Content-Range total (e.g. `bytes 0-1048575/*`) as
+                // the full file; fall back to an unranged full GET below.
+                val total = totalFromContentRange(response)
+                if (total <= 0L) return@use
 
-                    val ranges =
-                        (firstLen until total step CHUNK_BYTES).map { from ->
-                            from to minOf(from + CHUNK_BYTES, total) - 1
-                        }
-                    fetchMissingRanges(target, ranges)
-                }
+                requireSizeMatch(total, urlClen, "Download size mismatch")
+                downloadAllRanges(body.byteStream(), total, format, dest)
                 return format
             }
+            return fetchUnrangedFallback(url, partFile, urlClen, progress)
+        }
+
+        private suspend fun downloadAllRanges(
+            firstStream: InputStream,
+            total: Long,
+            format: DownloadFormat,
+            req: DownloadRequest,
+        ) {
+            req.progress.total = total
+            val chunkLock = Any()
+            req.chunksFile.writeText("v1:$total:${format.extension}:${format.mimeType}\n")
+            RandomAccessFile(req.partFile, "rw").use { raf ->
+                raf.setLength(total)
+                val target = RangeTarget(req.url, raf.channel, req.chunksFile, chunkLock, req.progress)
+                val firstLen = minOf(CHUNK_BYTES, total)
+                writeRange(firstStream, 0, firstLen, target)
+                appendCompletedChunk(req.chunksFile, 0L, chunkLock)
+                fetchMissingRanges(target, buildRanges(firstLen, total, CHUNK_BYTES))
+            }
+            requireSizeMatch(req.partFile.length(), total, "Download incomplete")
+        }
+
+        private suspend fun fetchUnrangedFallback(
+            url: String,
+            partFile: File,
+            urlClen: Long,
+            progress: Progress,
+        ): DownloadFormat {
+            openFull(url).use { response ->
+                val body = requireBody(response)
+                val format = DownloadFormat.from(response.header("Content-Type"), url)
+                val expected = resolveExpectedBytes(response, body.contentLength(), urlClen)
+                return writeSingleChecked(body, partFile, format, expected, progress)
+            }
+        }
+
+        private suspend fun writeSingleChecked(
+            body: okhttp3.ResponseBody,
+            partFile: File,
+            format: DownloadFormat,
+            expectedBytes: Long,
+            progress: Progress,
+        ): DownloadFormat {
+            progress.total = expectedBytes
+            val written = writeBody(body.byteStream(), partFile, progress)
+            requireCompleteDownload(written, expectedBytes)
+            return format
         }
 
         private suspend fun resumeRanged(
@@ -170,11 +204,10 @@ class DownloadStreamFetcher
             progress: Progress,
         ): DownloadFormat {
             val total = checkpoint.totalBytes
+            val urlClen = expectedLengthFromUrl(url)
+            if (urlClen > 0L) requireSizeMatch(total, urlClen, "Checkpoint size mismatch")
             progress.total = total
-            val allRanges =
-                (0L until total step CHUNK_BYTES).map { from ->
-                    from to minOf(from + CHUNK_BYTES, total) - 1
-                }
+            val allRanges = buildRanges(0L, total, CHUNK_BYTES)
             val alreadyDone =
                 allRanges
                     .filter { (from, _) -> from in checkpoint.completedOffsets }
@@ -188,6 +221,7 @@ class DownloadStreamFetcher
                 val target = RangeTarget(url, raf.channel, chunksFile, chunkLock, progress)
                 fetchMissingRanges(target, missing)
             }
+            requireSizeMatch(partFile.length(), total, "Download incomplete")
             return checkpoint.format
         }
 
@@ -210,33 +244,10 @@ class DownloadStreamFetcher
             }
         }
 
-        private fun appendCompletedChunk(
-            chunksFile: File,
-            offset: Long,
-            lock: Any,
-        ) {
-            synchronized(lock) { chunksFile.appendText("$offset\n") }
-        }
-
         private fun readCheckpoint(
             chunksFile: File,
             partFile: File,
-        ): RangeCheckpoint? {
-            if (!chunksFile.isFile || !partFile.isFile) return null
-            val lines = chunksFile.readLines().filter { it.isNotBlank() }
-            val parts =
-                lines
-                    .firstOrNull()
-                    ?.split(":")
-                    ?.takeIf { it.size == CHECKPOINT_HEADER_PARTS && it[0] == "v1" }
-            val total = parts?.get(1)?.toLongOrNull()?.takeIf { it > 0L && partFile.length() == it }
-            return if (parts != null && total != null) {
-                val completed = lines.drop(1).mapNotNull { it.toLongOrNull() }.toSet()
-                RangeCheckpoint(total, DownloadFormat(parts[HEADER_EXT_INDEX], parts[HEADER_MIME_INDEX]), completed)
-            } else {
-                null
-            }
-        }
+        ): RangeCheckpoint? = parseRangeCheckpoint(chunksFile, partFile)
 
         @Suppress("NestedBlockDepth")
         private suspend fun downloadRange(
@@ -262,6 +273,11 @@ class DownloadStreamFetcher
             }
         }
 
+        private fun openFull(url: String): Response {
+            val request = Request.Builder().url(url).build()
+            return okHttpClient.newCall(request).execute()
+        }
+
         private fun openRange(
             url: String,
             from: Long,
@@ -271,104 +287,206 @@ class DownloadStreamFetcher
             return okHttpClient.newCall(request).execute()
         }
 
-        private fun totalFromContentRange(response: Response): Long =
-            response.header("Content-Range")?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: -1L
-
-        private suspend fun writeRange(
-            input: InputStream,
-            offset: Long,
-            length: Long,
-            target: RangeTarget,
-            counted: AtomicLong = AtomicLong(0),
-        ) {
-            val buffer = ByteArray(BUFFER_SIZE)
-            var written = 0L
-            input.use { stream ->
-                while (written < length) {
-                    coroutineContext.ensureActive()
-                    val want = minOf(buffer.size.toLong(), length - written).toInt()
-                    val read = stream.read(buffer, 0, want)
-                    if (read == -1) break
-                    val chunk = ByteBuffer.wrap(buffer, 0, read)
-                    var position = offset + written
-                    while (chunk.hasRemaining()) position += target.channel.write(chunk, position)
-                    written += read
-                    counted.addAndGet(read.toLong())
-                    target.progress.add(read.toLong())
-                }
-            }
-            if (written != length) throw IOException("Download incomplete ($written/$length bytes)")
-        }
-
-        private data class RangeTarget(
-            val url: String,
-            val channel: FileChannel,
-            val chunksFile: File,
-            val chunkLock: Any,
-            val progress: Progress,
-        )
-
-        @Suppress("NestedBlockDepth")
-        private suspend fun writeBody(
-            input: InputStream,
-            target: File,
-            progress: Progress,
-        ): Long {
-            val buffer = ByteArray(BUFFER_SIZE)
-            var total = 0L
-            input.use { stream ->
-                FileOutputStream(target).use { out ->
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val read = stream.read(buffer)
-                        if (read == -1) break
-                        out.write(buffer, 0, read)
-                        total += read
-                        progress.add(read.toLong())
-                    }
-                }
-            }
-            return total
-        }
-
-        private class Progress(
-            private val onPercent: (Int) -> Unit,
-        ) {
-            @Volatile var total: Long = -1L
-            private val received = AtomicLong(0)
-            private val lastPercent = AtomicInteger(-1)
-
-            fun add(bytes: Long) {
-                val now = received.addAndGet(bytes)
-                val size = total
-                if (size <= 0) return
-                val percent = ((now * PERCENT) / size).toInt().coerceIn(0, PERCENT)
-                val previous = lastPercent.get()
-                if (percent > previous && lastPercent.compareAndSet(previous, percent)) {
-                    onPercent(percent)
-                }
-            }
-        }
-
-        private data class RangeCheckpoint(
-            val totalBytes: Long,
-            val format: DownloadFormat,
-            val completedOffsets: Set<Long>,
-        )
-
         companion object {
-            private const val BUFFER_SIZE = 64 * 1024
-            private const val PERCENT = 100
             private const val HTTP_PARTIAL = 206
             private const val CHUNK_BYTES = 1L * 1024 * 1024
             private const val PARALLEL_CHUNKS = 4
             private const val RANGE_ATTEMPTS = 3
             private const val SNIFF_BYTES = 12
-            private const val CHECKPOINT_HEADER_PARTS = 4
-            private const val HEADER_EXT_INDEX = 2
-            private const val HEADER_MIME_INDEX = 3
         }
     }
+
+private const val BUFFER_SIZE = 64 * 1024
+private const val PERCENT = 100
+private const val CHECKPOINT_HEADER_PARTS = 4
+private const val HEADER_EXT_INDEX = 2
+private const val HEADER_MIME_INDEX = 3
+private const val HTTP_PARTIAL_CODE = 206
+private val CLEN_PARAM = Regex("""[?&]clen=(\d+)""")
+
+private data class DownloadRequest(
+    val url: String,
+    val partFile: File,
+    val chunksFile: File,
+    val progress: Progress,
+)
+
+private class RangeTarget(
+    val url: String,
+    val channel: FileChannel,
+    val chunksFile: File,
+    val chunkLock: Any,
+    val progress: Progress,
+)
+
+private class Progress(
+    private val onPercent: (Int) -> Unit,
+) {
+    @Volatile var total: Long = -1L
+    private val received = AtomicLong(0)
+    private val lastPercent = AtomicInteger(-1)
+
+    fun add(bytes: Long) {
+        val now = received.addAndGet(bytes)
+        val size = total
+        if (size <= 0) return
+        val percent = ((now * PERCENT) / size).toInt().coerceIn(0, PERCENT)
+        val previous = lastPercent.get()
+        if (percent > previous && lastPercent.compareAndSet(previous, percent)) {
+            onPercent(percent)
+        }
+    }
+}
+
+private data class RangeCheckpoint(
+    val totalBytes: Long,
+    val format: DownloadFormat,
+    val completedOffsets: Set<Long>,
+)
+
+private suspend fun writeRange(
+    input: InputStream,
+    offset: Long,
+    length: Long,
+    target: RangeTarget,
+    counted: AtomicLong = AtomicLong(0),
+) {
+    val buffer = ByteArray(BUFFER_SIZE)
+    var written = 0L
+    input.use { stream ->
+        while (written < length) {
+            coroutineContext.ensureActive()
+            val want = minOf(buffer.size.toLong(), length - written).toInt()
+            val read = stream.read(buffer, 0, want)
+            if (read == -1) break
+            val chunk = ByteBuffer.wrap(buffer, 0, read)
+            var position = offset + written
+            while (chunk.hasRemaining()) position += target.channel.write(chunk, position)
+            written += read
+            counted.addAndGet(read.toLong())
+            target.progress.add(read.toLong())
+        }
+    }
+    if (written != length) throw IOException("Download incomplete ($written/$length bytes)")
+}
+
+@Suppress("NestedBlockDepth")
+private suspend fun writeBody(
+    input: InputStream,
+    target: File,
+    progress: Progress,
+): Long {
+    val buffer = ByteArray(BUFFER_SIZE)
+    var total = 0L
+    input.use { stream ->
+        FileOutputStream(target).use { out ->
+            while (true) {
+                coroutineContext.ensureActive()
+                val read = stream.read(buffer)
+                if (read == -1) break
+                out.write(buffer, 0, read)
+                total += read
+                progress.add(read.toLong())
+            }
+        }
+    }
+    return total
+}
+
+private fun resolveFullResponseLength(
+    contentLength: Long,
+    urlClen: Long,
+): Long {
+    if (contentLength >= 0L && urlClen > 0L) requireSizeMatch(contentLength, urlClen, "Download size mismatch")
+    return contentLength.takeIf { it >= 0L } ?: urlClen
+}
+
+private fun appendCompletedChunk(
+    chunksFile: File,
+    offset: Long,
+    lock: Any,
+) {
+    synchronized(lock) { chunksFile.appendText("$offset\n") }
+}
+
+private fun parseRangeCheckpoint(
+    chunksFile: File,
+    partFile: File,
+): RangeCheckpoint? {
+    if (!chunksFile.isFile || !partFile.isFile) return null
+    val lines = chunksFile.readLines().filter { it.isNotBlank() }
+    val parts =
+        lines
+            .firstOrNull()
+            ?.split(":")
+            ?.takeIf { it.size == CHECKPOINT_HEADER_PARTS && it[0] == "v1" }
+    val total = parts?.get(1)?.toLongOrNull()?.takeIf { it > 0L && partFile.length() == it }
+    return if (parts != null && total != null) {
+        val completed = lines.drop(1).mapNotNull { it.toLongOrNull() }.toSet()
+        RangeCheckpoint(
+            total,
+            DownloadFormat(parts[HEADER_EXT_INDEX], parts[HEADER_MIME_INDEX]),
+            completed,
+        )
+    } else {
+        null
+    }
+}
+
+private fun expectedLengthFromUrl(url: String): Long {
+    val match = CLEN_PARAM.find(url)?.groupValues?.get(1)?.toLongOrNull()
+    return match?.takeIf { it > 0L } ?: -1L
+}
+
+private fun totalFromContentRange(response: Response): Long =
+    response.header("Content-Range")?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: -1L
+
+private fun buildRanges(
+    start: Long,
+    total: Long,
+    chunkBytes: Long,
+): List<Pair<Long, Long>> =
+    (start until total step chunkBytes).map { from ->
+        from to minOf(from + chunkBytes, total) - 1
+    }
+
+private fun requireBody(response: Response): okhttp3.ResponseBody {
+    val body = response.body
+    if (!response.isSuccessful || body == null) throw IOException("HTTP ${response.code}")
+    return body
+}
+
+private fun resolveExpectedBytes(
+    response: Response,
+    contentLen: Long,
+    urlClen: Long,
+): Long {
+    if (response.code == HTTP_PARTIAL_CODE) {
+        val total = totalFromContentRange(response).takeIf { it > 0L } ?: urlClen
+        if (total <= 0L) throw IOException("Partial response without total length")
+        return total
+    }
+    if (contentLen >= 0L && urlClen > 0L) requireSizeMatch(contentLen, urlClen, "Download size mismatch")
+    return contentLen.takeIf { it >= 0L } ?: urlClen
+}
+
+private fun requireSizeMatch(
+    actual: Long,
+    expected: Long,
+    reason: String,
+) {
+    if (expected > 0L && actual != expected) throw IOException("$reason ($actual/$expected bytes)")
+}
+
+private fun requireCompleteDownload(
+    written: Long,
+    expectedBytes: Long,
+) {
+    if (written <= 0L) throw IOException("Download empty (0 bytes)")
+    if (expectedBytes >= 0L && written != expectedBytes) {
+        throw IOException("Download incomplete ($written/$expectedBytes bytes)")
+    }
+}
 
 data class DownloadFormat(
     val extension: String,
