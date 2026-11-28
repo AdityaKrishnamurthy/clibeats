@@ -1,3 +1,24 @@
+# CLIBeats v2.10.0 — Release Notes
+
+**Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.0.apk` (verify with `SHA256SUMS.txt`)
+
+Home-screen frosted terminal widgets, lossless export from cache and downloads to any folder, and unified JetBrains Mono terminal typography in Gestures settings.
+
+## Home-screen widgets
+- **Responsive frosted terminal widget:** adapts automatically across `4×2` medium card (blurred album backdrop, crisp framed artwork, live `waveformFor()` progress bar with elapsed/duration timestamps, and `[ ◁ ] [ ▶/❚❚ ] [ ▷ ]` controls), `4×1` compact bar, `2×2` square artwork card, and a clean `--idle` state when stopped.
+- **`[ FROSTED ]` / `[ SOLID TUI ]` style toggle** in **Settings → Theme & appearance** so you can match blurred album art glass or high-contrast terminal chrome.
+- **Hardened across OEM launchers:** tuned for Nothing OS, HyperOS/MIUI, One UI, and Pixel Launcher with bounded binder bitmaps, dark/light system theme tracking, and Android 12+ foreground-service-safe playback controls.
+
+## Move from cache & downloads
+- **`[ MOVE FROM CACHE ]`** in both **Settings → Downloads** (alongside per-song `[ MOVE ]`) and **Settings → Storage & cache** lets you pick any folder on your device and move completed cached streams or downloaded songs into untouched audio files (`Title - Artist.<ext>`).
+- **Lossless bit-exact copy & verify:** verifies copied byte counts before removing the internal copy, handles duplicate filenames safely, and preserves the original encoded audio stream.
+
+## Settings & typography
+- **Terminal fonts everywhere on Gestures:** all 15 Material 3 typography roles in `CliBeatsTypography` now bind explicitly to `JetBrainsMonoFamily`, eliminating SansSerif fallbacks on `Settings → Gestures`.
+- **Consistent terminal controls:** Gestures uses the same bordered switches, `[ action ▾ ]` terminal dropdowns, and `[ RESET ]` header actions as the rest of Settings.
+
+---
+
 # CLIBeats v2.9.1 — Release Notes
 
 **Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.9.1.apk` (verify with `SHA256SUMS.txt`)
