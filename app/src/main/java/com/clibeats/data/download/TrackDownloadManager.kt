@@ -206,29 +206,30 @@ class TrackDownloadManager
                     return true
                 }
 
-                val cached =
+                val cachedMp4 =
                     runCatching {
-                        fetcher.copyFromSongCache(track, partFile) { pct ->
+                        fetcher.copyFromSongCache(track, partFile, requireMp4 = true) { pct ->
                             updateStatus(track.id, DownloadStatus.Downloading(pct))
                         }
                     }.getOrNull()
-                if (cached != null) {
-                    val file = store.saveCompleted(track, hash, partFile, cached)
-                    // Embed title, artist, album, cover and lyrics into the downloaded file so external
-                    // players (VLC, etc.) show the full metadata instead of "Unknown Artist".
-                    scope.launch { exporter?.embedMetadataIntoFile(file, track) }
-                    updateStatus(track.id, DownloadStatus.Completed(file))
-                    // The lyrics come along (looked up now, while online), so the song shows them offline too.
-                    onlineLyrics?.let { lyrics -> scope.launch { lyrics.get().prefetch(track) } }
-                    keepCover(track)
-                    return true
+                if (cachedMp4 != null) {
+                    return completeDownloadedTrack(track, hash, partFile, cachedMp4)
                 }
 
-                val streamUrl =
-                    fetcher.resolveStreamUrl(track, forceRefresh = false) ?: run {
-                        updateStatus(track.id, DownloadStatus.Failed("No stream URL available"))
-                        return false
+                val streamUrl = fetcher.resolveStreamUrl(track, forceRefresh = false, preferMp4 = true)
+                if (streamUrl == null) {
+                    val cachedAny =
+                        runCatching {
+                            fetcher.copyFromSongCache(track, partFile, requireMp4 = false) { pct ->
+                                updateStatus(track.id, DownloadStatus.Downloading(pct))
+                            }
+                        }.getOrNull()
+                    if (cachedAny != null) {
+                        return completeDownloadedTrack(track, hash, partFile, cachedAny)
                     }
+                    updateStatus(track.id, DownloadStatus.Failed("No stream URL available"))
+                    return false
+                }
                 return downloadWithRetries(track, hash, partFile, chunksFile, streamUrl)
             } catch (e: CancellationException) {
                 if (activeJobs[track.id] == null) {
@@ -279,24 +280,44 @@ class TrackDownloadManager
                         null
                     }
                 if (format != null) {
-                    val file = store.saveCompleted(track, hash, partFile, format)
-                    // Embed title, artist, album, cover and lyrics into the downloaded file so external
-                    // players (VLC, etc.) show the full metadata instead of "Unknown Artist".
-                    scope.launch { exporter?.embedMetadataIntoFile(file, track) }
-                    updateStatus(track.id, DownloadStatus.Completed(file))
-                    // The lyrics come along (looked up now, while online), so the song shows them offline too.
-                    onlineLyrics?.let { lyrics -> scope.launch { lyrics.get().prefetch(track) } }
-                    keepCover(track)
-                    succeeded = true
+                    succeeded = completeDownloadedTrack(track, hash, partFile, format)
                 }
                 attempt++
             }
             if (!succeeded) {
+                val cachedFallback =
+                    runCatching {
+                        fetcher.copyFromSongCache(track, partFile, requireMp4 = false) { pct ->
+                            updateStatus(track.id, DownloadStatus.Downloading(pct))
+                        }
+                    }.getOrNull()
+                if (cachedFallback != null) {
+                    return completeDownloadedTrack(track, hash, partFile, cachedFallback)
+                }
                 val msg = "${track.id}: $lastError"
                 DiagnosticLogger.logError("TrackDownloadManager", "DOWNLOAD_FAILED", msg)
                 updateStatus(track.id, DownloadStatus.Failed(lastError))
             }
             return succeeded
+        }
+
+        private suspend fun completeDownloadedTrack(
+            track: Track,
+            hash: String,
+            partFile: File,
+            format: DownloadFormat,
+        ): Boolean {
+            val file = store.saveCompleted(track, hash, partFile, format)
+            // Remux fragmented DASH MP4 if needed and embed title, artist, album, cover art, and
+            // lyrics before announcing completion so exported/external players never see blank tags.
+            if (exporter?.embedMetadataIntoFile(file, track) == true) {
+                store.updateFileSize(track.id, file.length())
+            }
+            updateStatus(track.id, DownloadStatus.Completed(file))
+            // The lyrics come along (looked up now, while online), so the song shows them offline too.
+            onlineLyrics?.let { lyrics -> scope.launch { lyrics.get().prefetch(track) } }
+            keepCover(track)
+            return true
         }
 
         fun cancelDownload(trackId: String) {

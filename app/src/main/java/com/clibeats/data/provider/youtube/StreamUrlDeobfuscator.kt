@@ -34,6 +34,7 @@ object StreamUrlDeobfuscator {
         streamingData: JsonElement,
         traceId: String,
         highQuality: Boolean = true,
+        preferMp4: Boolean = false,
     ): ExtractedStreamInfo? {
         val obj = runCatching { streamingData.jsonObject }.getOrNull() ?: return null
         val formats =
@@ -47,20 +48,25 @@ object StreamUrlDeobfuscator {
             DiagnosticLogger.logError(traceId, "STREAM_RESOLUTION_FAILED", "No audio formats in streamingData")
             return null
         }
-        val ordered =
+        val bitrateComparator =
             if (highQuality) {
-                audio.sortedWith(
-                    compareByDescending<JsonElement> { it.bitrateOrZero() }
-                        .thenByDescending { it.stringField("mimeType").contains("mp4") },
-                )
+                compareByDescending<JsonElement> { it.bitrateOrZero() }
+                    .thenByDescending { it.stringField("mimeType").contains("mp4", ignoreCase = true) }
             } else {
                 // Data saver: lowest known bitrate, unknown bitrates last.
-                audio.sortedWith(
-                    compareBy<JsonElement> { if (it.bitrateOrZero() <= 0) 1 else 0 }
-                        .thenBy { it.bitrateOrZero() },
-                )
+                compareBy<JsonElement> { if (it.bitrateOrZero() <= 0) 1 else 0 }
+                    .thenBy { it.bitrateOrZero() }
+                    .thenByDescending { it.stringField("mimeType").contains("mp4", ignoreCase = true) }
             }
-        ordered.forEach { format ->
+        val comparator =
+            if (preferMp4) {
+                compareByDescending<JsonElement> {
+                    it.stringField("mimeType").contains("mp4", ignoreCase = true)
+                }.then(bitrateComparator)
+            } else {
+                bitrateComparator
+            }
+        audio.sortedWith(comparator).forEach { format ->
             deobfuscateStreamUrl(format, traceId)?.let { return it }
         }
         return null

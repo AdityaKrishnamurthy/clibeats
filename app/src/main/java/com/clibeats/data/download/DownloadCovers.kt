@@ -3,6 +3,10 @@
 package com.clibeats.data.download
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import coil.intercept.Interceptor
 import coil.request.ImageResult
 import com.clibeats.domain.model.Track
@@ -15,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
@@ -73,17 +78,22 @@ class DownloadCovers
             }
         }
 
+        @Suppress("TooGenericExceptionCaught")
         private fun fetchTo(
             url: String,
             name: String,
         ): Boolean =
             runCatching {
                 val temp = File(dir, name + TEMP)
-                okHttpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                    val body = response.body
-                    if (!response.isSuccessful || body == null) return@runCatching false
-                    temp.outputStream().use { out -> body.byteStream().copyTo(out) }
-                }
+                val rawBytes =
+                    okHttpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                        val body = response.body
+                        if (!response.isSuccessful || body == null) return@runCatching false
+                        body.bytes()
+                    }
+                if (rawBytes.isEmpty()) return@runCatching false
+                val bytesToStore = transcodeToBaselineJpeg(rawBytes) ?: rawBytes
+                temp.writeBytes(bytesToStore)
                 temp.length() > 0 && temp.renameTo(File(dir, name))
             }.getOrDefault(false)
 
@@ -114,7 +124,54 @@ class DownloadCovers
                 }
             }
 
-        private companion object {
-            const val TEMP = ".tmp"
+        companion object {
+            private const val TEMP = ".tmp"
+            private const val COVER_TARGET_PX = 600
+            private const val COVER_JPEG_QUALITY = 90
+
+            /**
+             * Decodes any Android-supported image ([rawBytes], including WebP, PNG, or progressive
+             * JPEG), center-crops to a square up to 600x600 composited onto opaque black, and
+             * encodes as baseline JPEG so external players (`MediaStore`, Harmonoid) read `covr`
+             * reliably. Returns `null` if decoding fails or Bitmap runtime is unavailable.
+             */
+            @Suppress("TooGenericExceptionCaught", "ReturnCount")
+            fun transcodeToBaselineJpeg(rawBytes: ByteArray): ByteArray? {
+                if (rawBytes.isEmpty()) return null
+                return runCatching {
+                    val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
+                    encodeSquareJpeg(decoded)
+                }.getOrNull()
+            }
+
+            private fun encodeSquareJpeg(decoded: Bitmap): ByteArray? {
+                val side = minOf(decoded.width, decoded.height)
+                if (side <= 0) {
+                    decoded.recycle()
+                    return null
+                }
+                val cropped =
+                    Bitmap.createBitmap(
+                        decoded,
+                        (decoded.width - side) / 2,
+                        (decoded.height - side) / 2,
+                        side,
+                        side,
+                    )
+                val targetSize = minOf(side, COVER_TARGET_PX)
+                val scaled = Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true)
+                val opaque = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+                Canvas(opaque).apply {
+                    drawColor(Color.BLACK)
+                    drawBitmap(scaled, 0f, 0f, null)
+                }
+                val out = ByteArrayOutputStream()
+                val ok = opaque.compress(Bitmap.CompressFormat.JPEG, COVER_JPEG_QUALITY, out)
+                opaque.recycle()
+                if (scaled !== cropped) scaled.recycle()
+                if (cropped !== decoded) cropped.recycle()
+                decoded.recycle()
+                return out.toByteArray().takeIf { ok && it.isNotEmpty() }
+            }
         }
     }

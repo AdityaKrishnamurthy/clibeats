@@ -1,3 +1,21 @@
+# CLIBeats v2.10.4 — Release Notes
+
+**Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.4.apk` (verify with `SHA256SUMS.txt`)
+
+Fixes Harmonoid showing "Unknown Artist/Album" and missing cover art on exported downloads.
+
+## Downloads & metadata
+- **MP4 (`.m4a`) is the preferred download stream** (already in v2.10.3) and exports now **remux fragmented DASH MP4s** to a standard container before tagging, so `©nam`, `©ART`, `aART`, `©alb`, `covr`, and `©lyr` atoms land at correct offsets.
+- **Cover art is transcoded to baseline JPEG** before embedding, so WebP thumbnails from YouTube are no longer written as JPEG `covr` (which Harmonoid and MediaStore rejected).
+- **Album falls back to the track title** and artist to "Unknown Artist" only as a last resort, preventing "Unknown Album" buckets.
+- **Synced lyrics (LRC) are embedded in `©lyr`** and a matching **`.lrc` sidecar** is written next to the exported file.
+- Files: `DownloadExporter.kt`, `Mp4FastStartRemuxer.kt`.
+
+## Widget
+- Widget changes from the previous in-progress work were **not** included in this release; the widget keeps its v2.10.3 behaviour. A dedicated widget PR will follow.
+
+---
+
 # CLIBeats v2.10.3 — Release Notes
 
 **Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.3.apk` (verify with `SHA256SUMS.txt`)

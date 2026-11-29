@@ -127,6 +127,18 @@ class DownloadStore
             return finalFile
         }
 
+        suspend fun updateFileSize(
+            songId: String,
+            sizeBytes: Long,
+        ) {
+            runCatching {
+                val existing = downloadedTrackDao.getById(songId) ?: return
+                if (existing.sizeBytes != sizeBytes && sizeBytes > 0L) {
+                    downloadedTrackDao.insert(existing.copy(sizeBytes = sizeBytes))
+                }
+            }
+        }
+
         suspend fun exportableDownloads(songIds: Set<String>? = null): List<ExportableDownload> =
             withContext(Dispatchers.IO) {
                 downloadedTrackDao.getAll().mapNotNull { entity ->

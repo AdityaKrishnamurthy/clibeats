@@ -16,6 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -173,5 +174,37 @@ class DownloadStreamFetcherTest {
             } finally {
                 server.shutdown()
             }
+        }
+
+    @Test
+    fun `resolveStreamUrl ignores cached WebM track URL and resolves m4a download stream`() =
+        runTest {
+            val resolver: StreamResolver = mock()
+            whenever(streamResolver.get()).thenReturn(resolver)
+            val track =
+                Track(
+                    id = "yt:webm",
+                    title = "Song",
+                    artist = "Artist",
+                    album = "Album",
+                    durationMs = 120_000L,
+                    artworkUrl = null,
+                    streamUrl = "https://rr1.googlevideo.com/videoplayback?mime=audio%2Fwebm&itag=251",
+                    providerId = "youtube_music",
+                )
+            org.mockito.kotlin.whenever(
+                resolver.resolveForDownload(
+                    org.mockito.kotlin.eq(track),
+                    org.mockito.kotlin.any(),
+                    org.mockito.kotlin.eq(false),
+                ),
+            ).thenReturn(
+                track.copy(streamUrl = "https://rr1.googlevideo.com/videoplayback?mime=audio%2Fmp4&itag=140"),
+            )
+
+            val fetcher = DownloadStreamFetcher(OkHttpClient(), streamResolver)
+            val resolved = fetcher.resolveStreamUrl(track, forceRefresh = false, preferMp4 = true)
+
+            assertThat(resolved).contains("mime=audio%2Fmp4")
         }
 }

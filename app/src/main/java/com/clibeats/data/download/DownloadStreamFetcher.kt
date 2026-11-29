@@ -44,16 +44,30 @@ class DownloadStreamFetcher
         private val streamResolver: dagger.Lazy<StreamResolver>,
         private val mediaCaches: dagger.Lazy<MediaCaches>? = null,
     ) {
+        @Suppress("ReturnCount")
         suspend fun resolveStreamUrl(
             track: Track,
             forceRefresh: Boolean,
+            preferMp4: Boolean = true,
         ): String? {
             if (!forceRefresh) {
                 track.streamUrl
-                    ?.takeIf { it.isNotBlank() && !StreamResolver.isStreamExpired(it) }
+                    ?.takeIf {
+                        it.isNotBlank() &&
+                            !StreamResolver.isStreamExpired(it) &&
+                            (!preferMp4 || !isLikelyWebmStreamUrl(it))
+                    }
                     ?.let { return it }
             }
-            return runCatching { streamResolver.get().resolve(track, forceRefresh = forceRefresh).streamUrl }
+            val resolver = streamResolver.get()
+            if (preferMp4) {
+                val mp4Track =
+                    runCatching {
+                        resolver.resolveForDownload(track, forceRefresh = forceRefresh)
+                    }.getOrNull()
+                mp4Track?.streamUrl?.takeIf { it.isNotBlank() }?.let { return it }
+            }
+            return runCatching { resolver.resolve(track, forceRefresh = forceRefresh).streamUrl }
                 .getOrNull()
                 ?.takeIf { it.isNotBlank() }
         }
@@ -62,10 +76,11 @@ class DownloadStreamFetcher
             streamResolver.get().invalidate(track.providerId, track.id)
         }
 
-        @Suppress("NestedBlockDepth", "ReturnCount")
+        @Suppress("ReturnCount")
         suspend fun copyFromSongCache(
             track: Track,
             target: File,
+            requireMp4: Boolean = false,
             onPercent: (Int) -> Unit,
         ): DownloadFormat? {
             val cache = mediaCaches?.get()?.songCache ?: return null
@@ -74,35 +89,12 @@ class DownloadStreamFetcher
             if (length <= 0 || !cache.isCached(key, 0, length)) return null
             val progress = Progress(onPercent).apply { total = length }
             val source = CacheDataSource(cache, null)
-            val head = ByteArray(SNIFF_BYTES)
-            var headSize = 0
-            try {
+            return try {
                 source.open(DataSpec.Builder().setUri(key).setKey(key).build())
-                val buffer = ByteArray(BUFFER_SIZE)
-                var written = 0L
-                FileOutputStream(target).use { out ->
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val read = source.read(buffer, 0, buffer.size)
-                        if (read == C.RESULT_END_OF_INPUT) break
-                        if (headSize < SNIFF_BYTES) {
-                            val n = minOf(read, SNIFF_BYTES - headSize)
-                            System.arraycopy(buffer, 0, head, headSize, n)
-                            headSize += n
-                        }
-                        out.write(buffer, 0, read)
-                        written += read
-                        progress.add(read.toLong())
-                    }
-                }
-                if (written != length) {
-                    target.delete()
-                    return null
-                }
+                streamCacheToFile(source, target, length, requireMp4, progress::add)
             } finally {
                 runCatching { source.close() }
             }
-            return DownloadFormat.sniff(head, headSize)
         }
 
         suspend fun fetch(
@@ -292,7 +284,6 @@ class DownloadStreamFetcher
             private const val CHUNK_BYTES = 1L * 1024 * 1024
             private const val PARALLEL_CHUNKS = 4
             private const val RANGE_ATTEMPTS = 3
-            private const val SNIFF_BYTES = 12
         }
     }
 
@@ -469,6 +460,66 @@ private fun resolveExpectedBytes(
     if (contentLen >= 0L && urlClen > 0L) requireSizeMatch(contentLen, urlClen, "Download size mismatch")
     return contentLen.takeIf { it >= 0L } ?: urlClen
 }
+
+@Suppress("NestedBlockDepth", "ReturnCount")
+private suspend fun streamCacheToFile(
+    source: CacheDataSource,
+    target: File,
+    length: Long,
+    requireMp4: Boolean,
+    onBytesRead: (Long) -> Unit,
+): DownloadFormat? {
+    val head = ByteArray(HEAD_SNIFF_BYTES)
+    var headSize = 0
+    val buffer = ByteArray(CACHE_COPY_BUFFER_BYTES)
+    var written = 0L
+    FileOutputStream(target).use { out ->
+        while (true) {
+            coroutineContext.ensureActive()
+            val read = source.read(buffer, 0, buffer.size)
+            if (read == C.RESULT_END_OF_INPUT) break
+            if (headSize < HEAD_SNIFF_BYTES) {
+                val n = minOf(read, HEAD_SNIFF_BYTES - headSize)
+                System.arraycopy(buffer, 0, head, headSize, n)
+                headSize += n
+            }
+            if (requireMp4 && written == 0L && headSize >= HEAD_SNIFF_BYTES) {
+                if (DownloadFormat.sniff(head, headSize).extension != "m4a") {
+                    target.delete()
+                    return null
+                }
+            }
+            out.write(buffer, 0, read)
+            written += read
+            onBytesRead(read.toLong())
+        }
+    }
+    if (written != length) {
+        target.delete()
+        return null
+    }
+    val sniffed = DownloadFormat.sniff(head, headSize)
+    return sniffed.takeUnless { requireMp4 && it.extension != "m4a" }
+        ?: run {
+            target.delete()
+            null
+        }
+}
+
+private const val CACHE_COPY_BUFFER_BYTES = 64 * 1024
+
+private fun isLikelyWebmStreamUrl(url: String): Boolean {
+    val lower = url.lowercase()
+    return lower.contains("mime=audio%2fwebm") ||
+        lower.contains("mime=audio/webm") ||
+        lower.contains("itag=249") ||
+        lower.contains("itag=250") ||
+        lower.contains("itag=251") ||
+        lower.substringBefore('?').endsWith(".webm") ||
+        lower.substringBefore('?').endsWith(".weba")
+}
+
+private const val HEAD_SNIFF_BYTES = 12
 
 private fun requireSizeMatch(
     actual: Long,

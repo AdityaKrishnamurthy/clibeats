@@ -2,12 +2,15 @@
 
 package com.clibeats.presentation.widget
 
+import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.ui.graphics.toArgb
 import coil.ImageLoader
 import coil.request.ImageRequest
@@ -15,6 +18,7 @@ import coil.request.SuccessResult
 import com.clibeats.data.preferences.AppPreferences
 import com.clibeats.domain.model.AudioOutput
 import com.clibeats.domain.model.PlaybackState
+import com.clibeats.domain.model.Track
 import com.clibeats.domain.model.WidgetStyle
 import com.clibeats.domain.repository.LibraryRepository
 import com.clibeats.domain.repository.PlaybackRepository
@@ -30,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -41,6 +46,18 @@ import javax.inject.Singleton
 
 private const val WIDGET_DEBOUNCE_MS = 250L
 private const val OUTPUT_MAX_CHARS = 12
+
+private data class WallpaperPalette(
+    val primary: Int?,
+    val secondary: Int?,
+)
+
+private data class WidgetChrome(
+    val modeName: String,
+    val accentName: String,
+    val widgetStyle: WidgetStyle,
+    val wallpaper: WallpaperPalette,
+)
 
 /**
  * Observes playback state, favorites, audio route, and theme preferences to push debounced,
@@ -66,10 +83,22 @@ class WidgetUpdateCoordinator
         private var cachedAssetKey: WidgetVisualAssetKey? = null
         private var cachedBackdropBitmap: Bitmap? = null
         private var cachedFramedArtwork: Bitmap? = null
+        private val wallpaperPalette = MutableStateFlow(readWallpaperPalette())
+        private val wallpaperListener =
+            WallpaperManager.OnColorsChangedListener { colors, which ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && which and WallpaperManager.FLAG_SYSTEM != 0) {
+                    wallpaperPalette.value =
+                        WallpaperPalette(
+                            primary = colors?.primaryColor?.toArgb(),
+                            secondary = colors?.secondaryColor?.toArgb(),
+                        )
+                }
+            }
 
         @OptIn(FlowPreview::class)
         fun start() {
             if (!started.compareAndSet(false, true)) return
+            registerWallpaperListener()
 
             scope.launch {
                 val likedIdsFlow = libraryRepository.getLikedSongs().map { list -> list.mapTo(HashSet()) { it.id } }
@@ -80,14 +109,20 @@ class WidgetUpdateCoordinator
                         appPreferences.widgetStyle,
                     ) { mode, accent, style -> Triple(mode, accent, style) }
 
+                val chromeFlow =
+                    combine(themeConfigFlow, wallpaperPalette) { (modeName, accentName, widgetStyle), palette ->
+                        WidgetChrome(modeName, accentName, widgetStyle, palette)
+                    }
+
                 val snapshotFlow =
                     combine(
                         playbackRepository.playbackState,
                         likedIdsFlow,
                         audioOutputMonitor.current,
-                        themeConfigFlow,
-                    ) { playback, likedIds, output, (modeName, accentName, widgetStyle) ->
-                        buildSnapshot(playback, likedIds, output, modeName, accentName, widgetStyle)
+                        chromeFlow,
+                        playbackRepository.queueState,
+                    ) { playback, likedIds, output, chrome, queue ->
+                        buildSnapshot(playback, likedIds, output, chrome, queue)
                     }
                         .distinctUntilChanged { a, b -> a.toRenderKey() == b.toRenderKey() }
                         .debounce(WIDGET_DEBOUNCE_MS)
@@ -105,16 +140,20 @@ class WidgetUpdateCoordinator
             playback: PlaybackState,
             likedIds: Set<String>,
             output: AudioOutput,
-            modeName: String,
-            accentName: String,
-            widgetStyle: WidgetStyle,
+            chrome: WidgetChrome,
+            queue: List<Track>,
         ): WidgetStateSnapshot {
             val track = playback.currentTrack
+            val upNext =
+                playback.currentIndex
+                    .takeIf { it >= 0 }
+                    ?.let { queue.getOrNull(it + 1) }
             val nightMask = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
             val systemDark = nightMask == Configuration.UI_MODE_NIGHT_YES
-            val storedMode = CliBeatsThemeMode.entries.firstOrNull { it.name == modeName } ?: CliBeatsThemeMode.DARK
+            val storedMode =
+                CliBeatsThemeMode.entries.firstOrNull { it.name == chrome.modeName } ?: CliBeatsThemeMode.DARK
             val resolvedMode = storedMode.resolve(systemDark)
-            val accentArgb = Accent.fromStored(accentName).color.toArgb()
+            val accentArgb = Accent.fromStored(chrome.accentName).color.toArgb()
             return WidgetStateSnapshot(
                 trackId = track?.id,
                 title = track?.title.orEmpty(),
@@ -125,38 +164,53 @@ class WidgetUpdateCoordinator
                 isPlaying = playback.isPlaying,
                 isLiked = track != null && track.id in likedIds,
                 outputLabel = outputBadgeLabel(output),
+                upNextLabel = upNext?.let { "${it.title} · ${it.artist}" }.orEmpty(),
+                wallpaperPrimaryArgb = chrome.wallpaper.primary,
+                wallpaperSecondaryArgb = chrome.wallpaper.secondary,
                 themeModeName = resolvedMode.name,
                 accentArgb = accentArgb,
-                widgetStyleName = widgetStyle.name,
+                widgetStyleName = chrome.widgetStyle.name,
                 positionMs = playback.positionMs,
                 durationMs = playback.durationMs,
+            )
+        }
+
+        private fun registerWallpaperListener() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
+            val manager = runCatching { WallpaperManager.getInstance(context) }.getOrNull() ?: return
+            runCatching {
+                manager.addOnColorsChangedListener(wallpaperListener, Handler(Looper.getMainLooper()))
+            }
+        }
+
+        private fun readWallpaperPalette(): WallpaperPalette {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return WallpaperPalette(null, null)
+            val colors =
+                runCatching {
+                    WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+                }.getOrNull()
+            return WallpaperPalette(
+                primary = colors?.primaryColor?.toArgb(),
+                secondary = colors?.secondaryColor?.toArgb(),
             )
         }
 
         private suspend fun pushToLaunchers(snapshot: WidgetStateSnapshot) {
             WidgetSnapshotStore.save(context, snapshot)
             val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, CliBeatsWidgetProvider::class.java))
+            val ids =
+                CliBeatsWidgetComponents.all(context)
+                    .flatMap { component -> manager.getAppWidgetIds(component).toList() }
+                    .distinct()
             if (ids.isEmpty()) return
 
             val artwork = loadArtworkIfChanged(snapshot.artworkUrl)
             val assetKey = snapshot.toVisualAssetKey(snapshot.accentArgb)
             val assets =
                 if (cachedAssetKey == assetKey && cachedBackdropBitmap != null) {
-                    val waveform =
-                        snapshot.trackId?.takeIf { it.isNotBlank() }?.let {
-                            WidgetBackdropRenderer.renderWaveformBar(
-                                trackKey = it,
-                                progressFraction = snapshot.progressFraction,
-                                accentArgb = snapshot.accentArgb,
-                                themeMode = snapshot.themeMode,
-                                isPlaying = snapshot.isPlaying,
-                            )
-                        }
                     WidgetVisualAssets(
                         backdrop = cachedBackdropBitmap!!,
                         framedArtwork = cachedFramedArtwork,
-                        waveformBar = waveform,
                     )
                 } else {
                     WidgetBackdropRenderer.render(

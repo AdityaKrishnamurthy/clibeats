@@ -19,6 +19,24 @@ data class AudioExportMetadata(
             !album.isNullOrBlank() ||
             !lyrics.isNullOrBlank() ||
             (coverArt != null && coverArt.isNotEmpty())
+
+    companion object {
+        private val FEATURE_SPLIT_REGEX =
+            Regex("""\s+(?:feat\.?|ft\.?|featuring)\s+|\s*[,;&×x]\s+""", RegexOption.IGNORE_CASE)
+
+        /** Returns cleaned [album], falling back to cleaned [title] when [album] is empty or unknown. */
+        fun normalizeAlbum(
+            album: String?,
+            title: String,
+        ): String? = AudioTagWriter.cleanValue(album) ?: AudioTagWriter.cleanValue(title)
+
+        /** Extracts the primary album artist credit cleanly for `aART` grouping. */
+        fun primaryAlbumArtist(artist: String?): String? {
+            val cleaned = AudioTagWriter.cleanValue(artist) ?: return null
+            val primary = cleaned.split(FEATURE_SPLIT_REGEX, limit = 2).firstOrNull()?.trim()
+            return primary?.takeIf { it.isNotEmpty() } ?: cleaned
+        }
+    }
 }
 
 /**
@@ -100,14 +118,21 @@ object AudioTagWriter {
         if (isPng) return "image/png"
         val isJpeg = coverArt.size >= 2 && coverArt[0] == JPEG_0 && coverArt[1] == JPEG_1
         if (isJpeg) return "image/jpeg"
+        if (isWebp(coverArt)) return "image/webp"
         return hintMime?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
     }
+
+    internal fun isWebp(bytes: ByteArray): Boolean =
+        bytes.size >= TWELVE &&
+            String(bytes, 0, FOUR, Charsets.ISO_8859_1) == "RIFF" &&
+            String(bytes, MP4_MIN_BYTES, FOUR, Charsets.ISO_8859_1) == "WEBP"
 
     private const val MIN_HEADER_BYTES = 4
     private const val MP4_MIN_BYTES = 8
     private const val MP4_FTYP_OFFSET = 4
     private const val THREE = 3
     private const val FOUR = 4
+    private const val TWELVE = 12
     private const val BYTE_MASK = 0xFF
     private const val MP3_SYNC_MASK = 0xE0
     private const val EBML_0 = 0x1A.toByte()

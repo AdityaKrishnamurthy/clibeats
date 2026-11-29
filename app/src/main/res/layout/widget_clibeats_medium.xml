@@ -12,7 +12,32 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="@null"
-        android:scaleType="centerCrop" />
+        android:scaleType="fitXY" />
+
+    <!-- 1:1 native-density acrylic grain (zero Binder bytes). -->
+    <ImageView
+        android:id="@+id/widget_grain"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_glass_grain" />
+
+    <!-- Native vector glass rim + specular highlight. -->
+    <ImageView
+        android:id="@+id/widget_rim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_glass_rim_dark" />
+
+    <ImageView
+        android:id="@+id/widget_accent_bar"
+        android:layout_width="match_parent"
+        android:layout_height="2dp"
+        android:layout_gravity="bottom"
+        android:contentDescription="@null" />
 
     <!-- 14dp safe inset protects text from Nothing OS squircle corner clipping -->
     <LinearLayout
@@ -125,7 +150,7 @@
         <LinearLayout
             android:id="@+id/widget_waveform_row"
             android:layout_width="match_parent"
-            android:layout_height="18dp"
+            android:layout_height="24dp"
             android:layout_marginBottom="6dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
@@ -144,8 +169,9 @@
             <ImageView
                 android:id="@+id/widget_waveform"
                 android:layout_width="0dp"
-                android:layout_height="14dp"
+                android:layout_height="20dp"
                 android:layout_marginHorizontal="6dp"
+                android:adjustViewBounds="true"
                 android:layout_weight="1"
                 android:contentDescription="@string/widget_waveform_cd"
                 android:scaleType="fitXY" />

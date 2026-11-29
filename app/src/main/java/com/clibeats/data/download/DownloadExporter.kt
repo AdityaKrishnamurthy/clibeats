@@ -12,7 +12,9 @@
 package com.clibeats.data.download
 
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Environment
 import android.provider.DocumentsContract
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSpec
@@ -123,8 +125,28 @@ class DownloadExporter
             val tempFile = File(context.cacheDir, "export_dl_${System.nanoTime()}.${spec.extension}")
             return try {
                 item.file.copyTo(tempFile, overwrite = true)
+                // Fragmented DASH MP4s (sidx/moof/mdat) break MP4 tag offsets; remux first.
+                if (spec.extension == "m4a") {
+                    val remuxed = File(context.cacheDir, "remux_${System.nanoTime()}.m4a")
+                    if (Mp4FastStartRemuxer.remuxToStandardM4a(tempFile, remuxed)) {
+                        remuxed.copyTo(tempFile, overwrite = true)
+                    }
+                    remuxed.delete()
+                }
                 compileMetadata(tempFile, track)
-                copyFileToTree(tempFile, parentDocUri, spec.mimeType, targetName)
+                val ok = copyFileToTree(tempFile, parentDocUri, spec.mimeType, targetName)
+                // Sidecar .lrc so players that prefer sidecars pick up synced lyrics too.
+                if (ok) {
+                    val lrcText = resolveLyricsText(track)
+                    if (!lrcText.isNullOrBlank()) {
+                        val lrcName = targetName.substringBeforeLast('.') + ".lrc"
+                        val lrcFile = File(context.cacheDir, lrcName)
+                        lrcFile.writeText(lrcText, Charsets.UTF_8)
+                        copyFileToTree(lrcFile, parentDocUri, "text/plain", lrcName)
+                        lrcFile.delete()
+                    }
+                }
+                ok
             } catch (_: Exception) {
                 false
             } finally {
@@ -211,17 +233,8 @@ class DownloadExporter
         ): Boolean {
             if (!targetFile.isFile || targetFile.length() <= 0L) return false
             return runCatching {
-                val lrcText = resolveLyricsText(track)
-                val coverBytes = resolveCoverBytes(track.artworkUrl)
-                val meta =
-                    AudioExportMetadata(
-                        title = track.title,
-                        artist = track.artist,
-                        album = track.album,
-                        albumArtist = track.artist,
-                        lyrics = lrcText,
-                        coverArt = coverBytes,
-                    )
+                Mp4FastStartRemuxer.remuxIfFragmented(targetFile)
+                val meta = buildExportMetadata(track)
                 if (!meta.hasAnyTag()) return false
                 AudioTagWriter.write(targetFile, meta)
             }.getOrDefault(false)
@@ -231,18 +244,25 @@ class DownloadExporter
             targetFile: File,
             track: Track,
         ) {
+            Mp4FastStartRemuxer.remuxIfFragmented(targetFile)
+            val meta = buildExportMetadata(track)
+            AudioTagWriter.write(targetFile, meta)
+        }
+
+        private suspend fun buildExportMetadata(track: Track): AudioExportMetadata {
             val lrcText = resolveLyricsText(track)
             val coverBytes = resolveCoverBytes(track.artworkUrl)
-            val meta =
-                AudioExportMetadata(
-                    title = track.title,
-                    artist = track.artist,
-                    album = track.album,
-                    albumArtist = track.artist,
-                    lyrics = lrcText,
-                    coverArt = coverBytes,
-                )
-            AudioTagWriter.write(targetFile, meta)
+            val album = AudioExportMetadata.normalizeAlbum(track.album, track.title)
+            val albumArtist = AudioExportMetadata.primaryAlbumArtist(track.artist)
+            return AudioExportMetadata(
+                title = track.title,
+                artist = track.artist,
+                album = album,
+                albumArtist = albumArtist,
+                lyrics = lrcText,
+                coverArt = coverBytes,
+                coverMimeType = coverBytes?.let { AudioTagWriter.sniffImageMime(it, null) },
+            )
         }
 
         private suspend fun resolveLyricsText(track: Track): String? {
@@ -262,31 +282,47 @@ class DownloadExporter
         @OptIn(coil.annotation.ExperimentalCoilApi::class)
         private suspend fun resolveCoverBytes(artworkUrl: String?): ByteArray? {
             val url = artworkUrl?.takeIf { it.isNotBlank() } ?: return null
+            readLocalOrCachedCover(url)?.let { return it }
+            if (!url.startsWith("http")) return null
+            val client = okHttpClient ?: return null
+            val fetchUrl = artworkUrlFor(url, ARTWORK_FULL_PX) ?: url
+            val fetched =
+                withTimeoutOrNull(COVER_FETCH_TIMEOUT_MS) {
+                    runCatching {
+                        client.newCall(Request.Builder().url(fetchUrl).build()).execute().use { resp ->
+                            if (resp.isSuccessful) resp.body?.bytes()?.takeIf { it.isNotEmpty() } else null
+                        }
+                    }.getOrNull()
+                }
+            return fetched?.let(::normalizeCoverBytes)
+        }
+
+        @OptIn(coil.annotation.ExperimentalCoilApi::class)
+        private fun readLocalOrCachedCover(url: String): ByteArray? {
             downloadCovers?.fileFor(url)?.takeIf { it.isFile && it.length() > 0L }?.let { file ->
-                return runCatching { file.readBytes() }.getOrNull()
+                runCatching { file.readBytes() }.getOrNull()?.let { bytes ->
+                    normalizeCoverBytes(bytes)?.let { return it }
+                }
             }
-            val diskCache = imageLoader?.get()?.diskCache
+            val diskCache = imageLoader?.get()?.diskCache ?: return null
             val keys = listOfNotNull(artworkUrlFor(url, ARTWORK_FULL_PX), artworkUrlFor(url, ARTWORK_THUMB_PX), url)
             for (candidateKey in keys.distinct()) {
                 val cachedBytes =
                     runCatching {
-                        diskCache?.openSnapshot(candidateKey)?.use { snapshot ->
+                        diskCache.openSnapshot(candidateKey)?.use { snapshot ->
                             snapshot.data.toFile().takeIf { it.isFile && it.length() > 0L }?.readBytes()
                         }
                     }.getOrNull()
-                if (cachedBytes != null) return cachedBytes
+                if (cachedBytes != null) {
+                    normalizeCoverBytes(cachedBytes)?.let { return it }
+                }
             }
-            if (!url.startsWith("http")) return null
-            val client = okHttpClient ?: return null
-            val fetchUrl = artworkUrlFor(url, ARTWORK_FULL_PX) ?: url
-            return withTimeoutOrNull(COVER_FETCH_TIMEOUT_MS) {
-                runCatching {
-                    client.newCall(Request.Builder().url(fetchUrl).build()).execute().use { resp ->
-                        if (resp.isSuccessful) resp.body?.bytes()?.takeIf { it.isNotEmpty() } else null
-                    }
-                }.getOrNull()
-            }
+            return null
         }
+
+        private fun normalizeCoverBytes(rawBytes: ByteArray): ByteArray? =
+            DownloadCovers.transcodeToBaselineJpeg(rawBytes)
+                ?: rawBytes.takeUnless { AudioTagWriter.isWebp(it) }
 
         private enum class CacheMoveOutcome { MOVED, FAILED, SKIPPED }
 
@@ -359,10 +395,38 @@ class DownloadExporter
                         ?: throw IOException("Cannot open output stream for $createdUri")
                 val written = streamFileToOutput(sourceFile, out)
                 if (written != expectedBytes) throw IOException("Byte count mismatch: $written != $expectedBytes")
+                scanExportedDocument(parentDocUri, displayName, mimeType)
                 true
             } catch (_: Exception) {
                 runCatching { DocumentsContract.deleteDocument(resolver, createdUri) }
                 false
+            }
+        }
+
+        private fun scanExportedDocument(
+            parentDocUri: Uri,
+            displayName: String,
+            mimeType: String,
+        ) {
+            runCatching {
+                val docId = DocumentsContract.getDocumentId(parentDocUri)
+                if (!docId.startsWith("primary:")) return
+                val relDir = docId.removePrefix("primary:").trim('/')
+                val baseDir = Environment.getExternalStorageDirectory() ?: return
+                val exportedFile =
+                    if (relDir.isEmpty()) {
+                        File(baseDir, displayName)
+                    } else {
+                        File(File(baseDir, relDir), displayName)
+                    }
+                if (exportedFile.isFile) {
+                    MediaScannerConnection.scanFile(
+                        context,
+                        arrayOf(exportedFile.absolutePath),
+                        arrayOf(mimeType),
+                        null,
+                    )
+                }
             }
         }
 
