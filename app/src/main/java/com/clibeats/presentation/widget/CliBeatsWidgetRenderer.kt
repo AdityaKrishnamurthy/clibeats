@@ -16,6 +16,7 @@ import com.clibeats.R
 import com.clibeats.playback.service.PlaybackService
 import com.clibeats.presentation.player.formatTime
 import com.clibeats.presentation.theme.CliBeatsThemeMode
+import kotlin.math.roundToInt
 
 enum class WidgetSizeBucket {
     SMALL_SQUARE,
@@ -31,6 +32,9 @@ private data class WidgetColors(
 
 private const val COMPACT_MAX_HEIGHT_DP = 96
 private const val SMALL_MAX_WIDTH_DP = 180
+private const val WAVEFORM_CHROME_DP = 84
+private const val MEDIUM_WAVEFORM_HEIGHT_DP = 20
+private const val DEFAULT_WIDGET_WIDTH_DP = 250
 private const val REQ_OPEN_APP = 4100
 private const val REQ_PLAY_PAUSE = 4101
 private const val REQ_NEXT = 4102
@@ -53,13 +57,13 @@ object CliBeatsWidgetRenderer {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val mapping =
                 mapOf(
-                    SizeF(110f, 110f) to buildForBucket(context, snapshot, assets, WidgetSizeBucket.SMALL_SQUARE),
-                    SizeF(240f, 56f) to buildForBucket(context, snapshot, assets, WidgetSizeBucket.COMPACT_BAR),
-                    SizeF(240f, 112f) to buildForBucket(context, snapshot, assets, WidgetSizeBucket.MEDIUM_CARD),
+                    SizeF(110f, 110f) to buildForBucket(context, snapshot, assets, WidgetSizeBucket.SMALL_SQUARE, options),
+                    SizeF(240f, 56f) to buildForBucket(context, snapshot, assets, WidgetSizeBucket.COMPACT_BAR, options),
+                    SizeF(240f, 112f) to buildForBucket(context, snapshot, assets, WidgetSizeBucket.MEDIUM_CARD, options),
                 )
             return RemoteViews(mapping)
         }
-        return buildForBucket(context, snapshot, assets, resolveBucket(options))
+        return buildForBucket(context, snapshot, assets, resolveBucket(options), options)
     }
 
     internal fun resolveBucket(options: Bundle?): WidgetSizeBucket {
@@ -87,6 +91,7 @@ object CliBeatsWidgetRenderer {
         snapshot: WidgetStateSnapshot,
         assets: WidgetVisualAssets,
         bucket: WidgetSizeBucket,
+        options: Bundle?,
     ): RemoteViews {
         val colors = colorsFor(snapshot)
         if (!snapshot.hasTrack) return buildIdle(context, assets, colors)
@@ -120,7 +125,7 @@ object CliBeatsWidgetRenderer {
         views.setTextColor(R.id.widget_artist, colors.secondaryText)
 
         bindOptionalHeaders(views, snapshot, bucket, colors)
-        bindWaveform(views, snapshot, assets, bucket, colors.secondaryText)
+        bindWaveform(context, views, snapshot, bucket, colors.secondaryText, options)
         bindControls(context, views, snapshot, bucket, colors)
         views.setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent(context, openPlayer = true))
         return views
@@ -175,24 +180,51 @@ object CliBeatsWidgetRenderer {
     }
 
     private fun bindWaveform(
+        context: Context,
         views: RemoteViews,
         snapshot: WidgetStateSnapshot,
-        assets: WidgetVisualAssets,
         bucket: WidgetSizeBucket,
         secondaryText: Int,
+        options: Bundle?,
     ) {
         if (bucket != WidgetSizeBucket.MEDIUM_CARD) return
-        val waveformBitmap = assets.waveformBar
-        if (waveformBitmap != null && snapshot.durationMs > 0L) {
-            views.setViewVisibility(R.id.widget_waveform_row, View.VISIBLE)
-            views.setImageViewBitmap(R.id.widget_waveform, waveformBitmap)
-            views.setTextViewText(R.id.widget_time_elapsed, formatTime(snapshot.positionMs))
-            views.setTextColor(R.id.widget_time_elapsed, secondaryText)
-            views.setTextViewText(R.id.widget_time_total, formatTime(snapshot.durationMs))
-            views.setTextColor(R.id.widget_time_total, secondaryText)
-        } else {
+        val trackSeed = snapshot.trackId.orEmpty()
+        if (trackSeed.isBlank() || snapshot.durationMs <= 0L) {
             views.setViewVisibility(R.id.widget_waveform_row, View.GONE)
+            return
         }
+
+        val widthPx = widgetWaveformWidthPx(context, options)
+        val heightPx = (MEDIUM_WAVEFORM_HEIGHT_DP * context.resources.displayMetrics.density).roundToInt()
+        val waveformBitmap =
+            WidgetWaveformRenderer.render(
+                trackSeed = trackSeed,
+                progressFraction = snapshot.progressFraction,
+                accentArgb = snapshot.accentArgb,
+                themeMode = snapshot.themeMode,
+                isPlaying = snapshot.isPlaying,
+                widthPx = widthPx,
+                heightPx = heightPx,
+                barCount = WidgetWaveformRenderer.mediumBarCount(widthPx),
+            )
+
+        views.setViewVisibility(R.id.widget_waveform_row, View.VISIBLE)
+        views.setImageViewBitmap(R.id.widget_waveform, waveformBitmap)
+        views.setTextViewText(R.id.widget_time_elapsed, formatTime(snapshot.positionMs))
+        views.setTextColor(R.id.widget_time_elapsed, secondaryText)
+        views.setTextViewText(R.id.widget_time_total, formatTime(snapshot.durationMs))
+        views.setTextColor(R.id.widget_time_total, secondaryText)
+    }
+
+    private fun widgetWaveformWidthPx(
+        context: Context,
+        options: Bundle?,
+    ): Int {
+        val density = context.resources.displayMetrics.density
+        val widgetWidthDp =
+            options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, DEFAULT_WIDGET_WIDTH_DP)
+                ?: DEFAULT_WIDGET_WIDTH_DP
+        return ((widgetWidthDp - WAVEFORM_CHROME_DP).coerceAtLeast(160) * density).roundToInt()
     }
 
     private fun bindControls(

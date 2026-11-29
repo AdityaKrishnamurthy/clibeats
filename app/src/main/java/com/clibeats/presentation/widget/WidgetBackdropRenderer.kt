@@ -9,7 +9,6 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import com.clibeats.domain.model.WidgetStyle
-import com.clibeats.presentation.player.waveformFor
 import com.clibeats.presentation.theme.CliBeatsThemeMode
 import kotlin.math.max
 import kotlin.math.min
@@ -21,11 +20,6 @@ private const val BLUR_SAMPLE_WIDTH = 64
 private const val BLUR_SAMPLE_HEIGHT = 32
 private const val BLUR_RADIUS = 6
 private const val ARTWORK_SIZE_PX = 144
-private const val WAVEFORM_WIDTH_PX = 240
-private const val WAVEFORM_HEIGHT_PX = 20
-private const val WAVEFORM_BARS = 44
-private const val WAVEFORM_BAR_FILL = 0.62f
-private const val WAVEFORM_MAX_HEIGHT = 0.88f
 private const val BORDER_STROKE_PX = 2f
 private const val BORDER_RADIUS_PX = 24f
 private const val DARK_BG = 0xFF0D0D0D.toInt()
@@ -40,7 +34,6 @@ private const val IDLE_BORDER_ALPHA = 54
 data class WidgetVisualAssets(
     val backdrop: Bitmap,
     val framedArtwork: Bitmap?,
-    val waveformBar: Bitmap? = null,
 )
 
 /** Pure-Kotlin frosted-glass backdrop, framed cover art, and deterministic waveform progress bar renderer. */
@@ -66,17 +59,7 @@ object WidgetBackdropRenderer {
                     isPlaying = snapshot.isPlaying,
                 )
             }
-        val waveform =
-            snapshot.trackId?.takeIf { it.isNotBlank() }?.let {
-                renderWaveformBar(
-                    trackKey = it,
-                    progressFraction = snapshot.progressFraction,
-                    accentArgb = snapshot.accentArgb,
-                    themeMode = snapshot.themeMode,
-                    isPlaying = snapshot.isPlaying,
-                )
-            }
-        return WidgetVisualAssets(backdrop = backdrop, framedArtwork = framedArtwork, waveformBar = waveform)
+        return WidgetVisualAssets(backdrop = backdrop, framedArtwork = framedArtwork)
     }
 
     internal fun renderBackdrop(
@@ -110,58 +93,6 @@ object WidgetBackdropRenderer {
         }
 
         drawBorderAndStatusLine(canvas, themeMode, accentArgb, isPlaying)
-        return out
-    }
-
-    /**
-     * Renders the same `waveformFor` song pattern used in Now Playing as an ultra-lightweight
-     * (`240x20` ARGB_8888, ~19 KB) horizontal duration bar for home-screen widgets.
-     */
-    internal fun renderWaveformBar(
-        trackKey: String,
-        progressFraction: Float,
-        accentArgb: Int,
-        themeMode: CliBeatsThemeMode,
-        isPlaying: Boolean,
-    ): Bitmap {
-        val out = Bitmap.createBitmap(WAVEFORM_WIDTH_PX, WAVEFORM_HEIGHT_PX, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val bars = waveformFor(trackKey, WAVEFORM_BARS)
-        if (bars.isEmpty()) return out
-
-        val isLight = themeMode == CliBeatsThemeMode.LIGHT
-        val playedBase = if (isPlaying) ensureReadableAccent(accentArgb, isLight) else primaryTextColor(isLight)
-        val playedColor = Color.argb(235, Color.red(playedBase), Color.green(playedBase), Color.blue(playedBase))
-        val unplayedNeutral = if (isLight) Color.BLACK else Color.WHITE
-        val idleColor =
-            Color.argb(72, Color.red(unplayedNeutral), Color.green(unplayedNeutral), Color.blue(unplayedNeutral))
-
-        val step = WAVEFORM_WIDTH_PX.toFloat() / bars.size
-        val barWidth = step * WAVEFORM_BAR_FILL
-        val maxHeight = WAVEFORM_HEIGHT_PX * WAVEFORM_MAX_HEIGHT
-        val live = progressFraction.coerceIn(0f, 1f)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val radius = barWidth / 2f
-
-        bars.forEachIndexed { index, amplitude ->
-            val center = (index + 0.5f) / bars.size
-            paint.color = if (center <= live) playedColor else idleColor
-            val barHeight = (maxHeight * amplitude).coerceAtLeast(3f)
-            val left = index * step + (step - barWidth) / 2f
-            val top = (WAVEFORM_HEIGHT_PX - barHeight) / 2f
-            canvas.drawRoundRect(
-                RectF(left, top, left + barWidth, top + barHeight),
-                radius,
-                radius,
-                paint,
-            )
-        }
-
-        if (live > 0f && live < 1f) {
-            paint.color = ensureReadableAccent(accentArgb, isLight)
-            val markerX = (live * WAVEFORM_WIDTH_PX).coerceIn(1f, WAVEFORM_WIDTH_PX - 2f)
-            canvas.drawRect(markerX - 1f, 0f, markerX + 1f, WAVEFORM_HEIGHT_PX.toFloat(), paint)
-        }
         return out
     }
 
@@ -330,4 +261,3 @@ private fun baseColorFor(themeMode: CliBeatsThemeMode): Int =
         CliBeatsThemeMode.LIGHT -> LIGHT_BG
     }
 
-private fun primaryTextColor(isLight: Boolean): Int = if (isLight) 0xFF111111.toInt() else 0xFFF2F2F2.toInt()

@@ -143,20 +143,9 @@ class WidgetUpdateCoordinator
             val assetKey = snapshot.toVisualAssetKey(snapshot.accentArgb)
             val assets =
                 if (cachedAssetKey == assetKey && cachedBackdropBitmap != null) {
-                    val waveform =
-                        snapshot.trackId?.takeIf { it.isNotBlank() }?.let {
-                            WidgetBackdropRenderer.renderWaveformBar(
-                                trackKey = it,
-                                progressFraction = snapshot.progressFraction,
-                                accentArgb = snapshot.accentArgb,
-                                themeMode = snapshot.themeMode,
-                                isPlaying = snapshot.isPlaying,
-                            )
-                        }
                     WidgetVisualAssets(
                         backdrop = cachedBackdropBitmap!!,
                         framedArtwork = cachedFramedArtwork,
-                        waveformBar = waveform,
                     )
                 } else {
                     WidgetBackdropRenderer.render(
