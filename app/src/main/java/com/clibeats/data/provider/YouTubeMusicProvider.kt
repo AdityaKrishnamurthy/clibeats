@@ -205,13 +205,25 @@ class YouTubeMusicProvider
             return ProviderResult.Error("Track not found: $trackId")
         }
 
-        override suspend fun stream(trackId: String): ProviderResult<String> {
+        override suspend fun stream(trackId: String): ProviderResult<String> = resolveStream(trackId, preferMp4 = false)
+
+        override suspend fun streamForDownload(trackId: String): ProviderResult<String> =
+            resolveStream(
+                trackId = trackId,
+                preferMp4 = true,
+            )
+
+        @Suppress("ReturnCount")
+        private suspend fun resolveStream(
+            trackId: String,
+            preferMp4: Boolean,
+        ): ProviderResult<String> {
             val rawId = ProviderId.rawSourceId(providerId, trackId)
             val traceId = DiagnosticLogger.generateTraceId()
             DiagnosticLogger.logStreamResolutionStarted(traceId, rawId)
 
             // 1. Check cache
-            val cached = streamCacheManager.get(providerId, rawId)
+            val cached = streamCacheManager.get(providerId, rawId, preferMp4 = preferMp4)
             if (cached != null) {
                 DiagnosticLogger.logStreamUrlResolved(
                     traceId = traceId,
@@ -232,20 +244,20 @@ class YouTubeMusicProvider
                 resolveWithInnerTube(
                     rawId = rawId,
                     traceId = traceId,
-                    highQuality = highQuality,
+                    options = StreamExtractOptions(highQuality = highQuality, preferMp4 = preferMp4),
                     clients = listOf(YouTubeClientStrategy.PRIMARY),
                     timeoutMs = FAST_PATH_TIMEOUT_MS,
                     poTokenResult = null,
                 )
             if (fast.info != null) {
-                logAndCache(traceId, rawId, fast.info)
+                recordStreamSuccess(streamCacheManager, providerId, traceId, rawId, fast.info, preferMp4)
                 return ProviderResult.Success(fast.info.url)
             }
 
             // 3. Secondary: NewPipeExtractor v0.27.1 maintained extraction
-            val newPipeExtracted = newPipeExtractorResolver.resolveStream(rawId, traceId)
+            val newPipeExtracted = newPipeExtractorResolver.resolveStream(rawId, traceId, preferMp4 = preferMp4)
             if (newPipeExtracted != null) {
-                logAndCache(traceId, rawId, newPipeExtracted)
+                recordStreamSuccess(streamCacheManager, providerId, traceId, rawId, newPipeExtracted, preferMp4)
                 return ProviderResult.Success(newPipeExtracted.url)
             }
 
@@ -255,13 +267,13 @@ class YouTubeMusicProvider
                 resolveWithInnerTube(
                     rawId = rawId,
                     traceId = traceId,
-                    highQuality = highQuality,
+                    options = StreamExtractOptions(highQuality = highQuality, preferMp4 = preferMp4),
                     clients = YouTubeClientStrategy.FALLBACK_CHAIN,
                     timeoutMs = FULL_PATH_TIMEOUT_MS,
                     poTokenResult = poTokenResult,
                 )
             if (full.info != null) {
-                logAndCache(traceId, rawId, full.info)
+                recordStreamSuccess(streamCacheManager, providerId, traceId, rawId, full.info, preferMp4)
                 return ProviderResult.Success(full.info.url)
             }
 
@@ -302,16 +314,11 @@ class YouTubeMusicProvider
             }
         }
 
-        private data class InnerTubeAttempt(
-            val info: ExtractedStreamInfo?,
-            val lastError: String,
-        )
-
         /** Tries [clients] in order; returns the first playable audio format and the last error seen. */
         private suspend fun resolveWithInnerTube(
             rawId: String,
             traceId: String,
-            highQuality: Boolean,
+            options: StreamExtractOptions,
             clients: List<YouTubeClientConfig>,
             timeoutMs: Long,
             poTokenResult: PoTokenResult?,
@@ -361,7 +368,12 @@ class YouTubeMusicProvider
                         }
 
                         val extracted =
-                            StreamUrlDeobfuscator.extractAudioStream(streamingData, traceId, highQuality)
+                            StreamUrlDeobfuscator.extractAudioStream(
+                                streamingData = streamingData,
+                                traceId = traceId,
+                                highQuality = options.highQuality,
+                                preferMp4 = options.preferMp4,
+                            )
                         if (extracted != null) return@withTimeoutOrNull extracted
                         lastErrorMessage = "No playable audio format in player response"
                     }
@@ -370,30 +382,12 @@ class YouTubeMusicProvider
             return InnerTubeAttempt(info, lastErrorMessage)
         }
 
-        private fun logAndCache(
-            traceId: String,
-            rawId: String,
-            extracted: ExtractedStreamInfo,
-        ) {
-            DiagnosticLogger.logStreamFormatSelected(
-                traceId = traceId,
-                itag = extracted.itag,
-                mimeType = extracted.mimeType,
-                bitrate = extracted.bitrate,
-            )
-            DiagnosticLogger.logStreamUrlResolved(
-                traceId = traceId,
-                host = extracted.host,
-                itag = extracted.itag,
-                mimeType = extracted.mimeType,
-                expiresAtMs = extracted.expiresAtMs,
-            )
-            streamCacheManager.put(providerId, rawId, extracted)
-        }
-
         /** Bitrate (kbps) of the stream extracted for [trackId], if it's still cached. */
-        fun cachedBitrateKbps(trackId: String): Int? =
-            streamCacheManager.get(providerId, ProviderId.rawSourceId(providerId, trackId))
+        fun cachedBitrateKbps(
+            trackId: String,
+            preferMp4: Boolean = false,
+        ): Int? =
+            streamCacheManager.get(providerId, ProviderId.rawSourceId(providerId, trackId), preferMp4 = preferMp4)
                 ?.bitrate
                 ?.takeIf { it > 0 }
                 ?.div(BITS_PER_KBIT)
@@ -411,6 +405,41 @@ class YouTubeMusicProvider
             return ProviderResult.Success(emptyList())
         }
     }
+
+private data class StreamExtractOptions(
+    val highQuality: Boolean,
+    val preferMp4: Boolean,
+)
+
+private data class InnerTubeAttempt(
+    val info: ExtractedStreamInfo?,
+    val lastError: String,
+)
+
+@Suppress("LongParameterList")
+private fun recordStreamSuccess(
+    streamCacheManager: StreamCacheManager,
+    providerId: String,
+    traceId: String,
+    rawId: String,
+    extracted: ExtractedStreamInfo,
+    preferMp4: Boolean,
+) {
+    DiagnosticLogger.logStreamFormatSelected(
+        traceId = traceId,
+        itag = extracted.itag,
+        mimeType = extracted.mimeType,
+        bitrate = extracted.bitrate,
+    )
+    DiagnosticLogger.logStreamUrlResolved(
+        traceId = traceId,
+        host = extracted.host,
+        itag = extracted.itag,
+        mimeType = extracted.mimeType,
+        expiresAtMs = extracted.expiresAtMs,
+    )
+    streamCacheManager.put(providerId, rawId, extracted, preferMp4 = preferMp4)
+}
 
 private const val BITS_PER_KBIT = 1000
 private const val FAST_PATH_TIMEOUT_MS = 1_200L

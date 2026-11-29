@@ -18,6 +18,13 @@ interface MusicProvider {
 
     suspend fun stream(trackId: String): ProviderResult<String>
 
+    /**
+     * Resolves a stream URL suitable for offline downloading (preferring `.m4a` / `audio/mp4` when
+     * the provider supports multiple containers so external Android players reliably read metadata
+     * and artwork). Defaults to [stream].
+     */
+    suspend fun streamForDownload(trackId: String): ProviderResult<String> = stream(trackId)
+
     suspend fun relatedTracks(
         trackId: String,
         limit: Int = 15,

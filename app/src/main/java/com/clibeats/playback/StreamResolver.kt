@@ -33,6 +33,24 @@ class StreamResolver
             track: Track,
             traceId: String = DiagnosticLogger.generateTraceId(),
             forceRefresh: Boolean = false,
+        ): Track = resolveInternal(track, traceId, forceRefresh, preferMp4 = false)
+
+        /**
+         * Resolves a stream URL tailored for offline downloading (preferring `.m4a` / `audio/mp4`
+         * containers over Opus/WebM so exported files carry widely compatible metadata and art).
+         */
+        suspend fun resolveForDownload(
+            track: Track,
+            traceId: String = DiagnosticLogger.generateTraceId(),
+            forceRefresh: Boolean = false,
+        ): Track = resolveInternal(track, traceId, forceRefresh, preferMp4 = true)
+
+        @Suppress("ReturnCount")
+        private suspend fun resolveInternal(
+            track: Track,
+            traceId: String,
+            forceRefresh: Boolean,
+            preferMp4: Boolean,
         ): Track {
             val existing = track.streamUrl
             if (!forceRefresh && !existing.isNullOrBlank() && !isStreamExpired(existing)) {
@@ -44,10 +62,16 @@ class StreamResolver
                     ?: providerRegistry.defaultProvider()
             if (forceRefresh) (provider as? YouTubeMusicProvider)?.invalidateCache(track.id)
 
-            return when (val result = provider.stream(track.id)) {
+            val result =
+                if (preferMp4) {
+                    provider.streamForDownload(track.id)
+                } else {
+                    provider.stream(track.id)
+                }
+            return when (result) {
                 is ProviderResult.Success -> {
                     // Keep the extracted bitrate with the song cache entry (key = placeholder URI).
-                    extractedBitrateKbps(track)?.let { kbps ->
+                    extractedBitrateKbps(track, preferMp4)?.let { kbps ->
                         mediaCaches.get().rememberBitrate(TrackUriResolver.placeholderUri(track).toString(), kbps)
                     }
                     track.copy(streamUrl = result.data)
@@ -72,11 +96,16 @@ class StreamResolver
             track: Track,
             durationMs: Long = 0L,
         ): Int? =
-            extractedBitrateKbps(track)
+            extractedBitrateKbps(track, preferMp4 = false)
                 ?: mediaCaches.get().cachedBitrateKbps(TrackUriResolver.placeholderUri(track).toString(), durationMs)
 
-        private fun extractedBitrateKbps(track: Track): Int? =
-            (providerRegistry.getProvider(track.providerId) as? YouTubeMusicProvider)?.cachedBitrateKbps(track.id)
+        private fun extractedBitrateKbps(
+            track: Track,
+            preferMp4: Boolean = false,
+        ): Int? {
+            val yt = providerRegistry.getProvider(track.providerId) as? YouTubeMusicProvider
+            return yt?.cachedBitrateKbps(track.id, preferMp4)
+        }
 
         /** Drops any cached URL so the next resolve hits the provider (used after HTTP 403). */
         fun invalidate(
