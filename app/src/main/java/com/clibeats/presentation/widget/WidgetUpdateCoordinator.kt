@@ -86,7 +86,7 @@ class WidgetUpdateCoordinator
         private val wallpaperPalette = MutableStateFlow(readWallpaperPalette())
         private val wallpaperListener =
             WallpaperManager.OnColorsChangedListener { colors, which ->
-                if (which and WallpaperManager.FLAG_SYSTEM != 0) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && which and WallpaperManager.FLAG_SYSTEM != 0) {
                     wallpaperPalette.value =
                         WallpaperPalette(
                             primary = colors?.primaryColor?.toArgb(),
