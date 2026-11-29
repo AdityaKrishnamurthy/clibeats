@@ -125,8 +125,28 @@ class DownloadExporter
             val tempFile = File(context.cacheDir, "export_dl_${System.nanoTime()}.${spec.extension}")
             return try {
                 item.file.copyTo(tempFile, overwrite = true)
+                // Fragmented DASH MP4s (sidx/moof/mdat) break MP4 tag offsets; remux first.
+                if (spec.extension == "m4a") {
+                    val remuxed = File(context.cacheDir, "remux_${System.nanoTime()}.m4a")
+                    if (Mp4FastStartRemuxer.remuxToStandardM4a(tempFile, remuxed)) {
+                        remuxed.copyTo(tempFile, overwrite = true)
+                    }
+                    remuxed.delete()
+                }
                 compileMetadata(tempFile, track)
-                copyFileToTree(tempFile, parentDocUri, spec.mimeType, targetName)
+                val ok = copyFileToTree(tempFile, parentDocUri, spec.mimeType, targetName)
+                // Sidecar .lrc so players that prefer sidecars pick up synced lyrics too.
+                if (ok) {
+                    val lrcText = resolveLyricsText(track)
+                    if (!lrcText.isNullOrBlank()) {
+                        val lrcName = targetName.substringBeforeLast('.') + ".lrc"
+                        val lrcFile = File(context.cacheDir, lrcName)
+                        lrcFile.writeText(lrcText, Charsets.UTF_8)
+                        copyFileToTree(lrcFile, parentDocUri, "text/plain", lrcName)
+                        lrcFile.delete()
+                    }
+                }
+                ok
             } catch (_: Exception) {
                 false
             } finally {
