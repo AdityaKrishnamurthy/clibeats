@@ -36,10 +36,8 @@ private const val MINI_MAX_HEIGHT_DP = 80
 private const val COMPACT_MAX_HEIGHT_DP = 100
 private const val SMALL_MAX_WIDTH_DP = 180
 private const val LARGE_MIN_HEIGHT_DP = 160
-private const val WAVEFORM_CHROME_DP = 84
 private const val MEDIUM_WAVEFORM_HEIGHT_DP = 20
 private const val LARGE_WAVEFORM_HEIGHT_DP = 30
-private const val DEFAULT_WIDGET_WIDTH_DP = 250
 private const val REQ_OPEN_APP = 4100
 private const val REQ_PLAY_PAUSE = 4101
 private const val REQ_NEXT = 4102
@@ -128,9 +126,9 @@ object CliBeatsWidgetRenderer {
         views.setTextColor(R.id.widget_artist, colors.secondaryText)
 
         bindOptionalHeaders(views, snapshot, bucket, colors)
-        bindWaveform(context, views, snapshot, bucket, colors.secondaryText, options)
+        bindWaveform(context, views, snapshot, bucket, options)
         bindControls(context, views, snapshot, bucket, colors)
-        views.setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent(context, openPlayer = true))
+        views.setOnClickPendingIntent(R.id.widget_root, WidgetActions.openApp(context, openPlayer = true))
         return views
     }
 
@@ -149,9 +147,9 @@ object CliBeatsWidgetRenderer {
 
         views.setOnClickPendingIntent(
             R.id.widget_btn_resume,
-            serviceActionPendingIntent(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, REQ_PLAY_PAUSE),
+            WidgetActions.service(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, REQ_PLAY_PAUSE),
         )
-        views.setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent(context, openPlayer = false))
+        views.setOnClickPendingIntent(R.id.widget_root, WidgetActions.openApp(context, openPlayer = false))
         return views
     }
 
@@ -180,12 +178,17 @@ object CliBeatsWidgetRenderer {
         bucket: WidgetSizeBucket,
         colors: WidgetColors,
     ) {
-        if (bucket == WidgetSizeBucket.MEDIUM_CARD || bucket == WidgetSizeBucket.LARGE_CARD || bucket == WidgetSizeBucket.SMALL_SQUARE) {
+        val showsHeader =
+            bucket == WidgetSizeBucket.MEDIUM_CARD ||
+                bucket == WidgetSizeBucket.LARGE_CARD ||
+                bucket == WidgetSizeBucket.SMALL_SQUARE
+        if (showsHeader) {
             val prompt = if (snapshot.isPlaying) "> now_playing" else "> paused"
             views.setTextViewText(R.id.widget_prompt, prompt)
             views.setTextColor(R.id.widget_prompt, colors.secondaryText)
         }
-        if (bucket == WidgetSizeBucket.MEDIUM_CARD || bucket == WidgetSizeBucket.LARGE_CARD) {
+        val showsTrackDetails = bucket == WidgetSizeBucket.MEDIUM_CARD || bucket == WidgetSizeBucket.LARGE_CARD
+        if (showsTrackDetails) {
             views.setTextViewText(R.id.widget_output_badge, "[ ${snapshot.outputLabel} ]")
             views.setTextColor(R.id.widget_output_badge, colors.secondaryText)
 
@@ -202,7 +205,10 @@ object CliBeatsWidgetRenderer {
             }
         }
         if (bucket == WidgetSizeBucket.LARGE_CARD) {
-            views.setTextViewText(R.id.widget_secondary_line, "next: ${snapshot.upNextLabel.ifBlank { "queue end" }}")
+            views.setTextViewText(
+                R.id.widget_secondary_line,
+                "next: ${snapshot.upNextLabel.ifBlank { "queue end" }}",
+            )
             views.setTextColor(R.id.widget_secondary_line, colors.secondaryText)
         }
     }
@@ -212,36 +218,26 @@ object CliBeatsWidgetRenderer {
         views: RemoteViews,
         snapshot: WidgetStateSnapshot,
         bucket: WidgetSizeBucket,
-        secondaryText: Int,
         options: Bundle?,
     ) {
         if (bucket != WidgetSizeBucket.MEDIUM_CARD && bucket != WidgetSizeBucket.LARGE_CARD) return
-        val trackSeed = snapshot.trackId.orEmpty()
-        if (trackSeed.isBlank() || snapshot.durationMs <= 0L) {
+        if (snapshot.trackId.isNullOrBlank() || snapshot.durationMs <= 0L) {
             views.setViewVisibility(R.id.widget_waveform_row, View.GONE)
             return
         }
 
         val isLarge = bucket == WidgetSizeBucket.LARGE_CARD
-        val widthPx = widgetWaveformWidthPx(context, options)
+        val widthPx = WidgetWaveformRenderer.contentWidthPx(context, options)
         val heightDp = if (isLarge) LARGE_WAVEFORM_HEIGHT_DP else MEDIUM_WAVEFORM_HEIGHT_DP
         val heightPx = (heightDp * context.resources.displayMetrics.density).roundToInt()
-        val waveformBitmap =
-            WidgetWaveformRenderer.render(
-                trackSeed = trackSeed,
-                progressFraction = snapshot.progressFraction,
-                accentArgb = snapshot.accentArgb,
-                themeMode = snapshot.themeMode,
-                isPlaying = snapshot.isPlaying,
-                widthPx = widthPx,
-                heightPx = heightPx,
-                barCount =
-                    if (isLarge) {
-                        WidgetWaveformRenderer.largeBarCount(widthPx)
-                    } else {
-                        WidgetWaveformRenderer.mediumBarCount(widthPx)
-                    },
-            )
+        val barCount =
+            if (isLarge) {
+                WidgetWaveformRenderer.largeBarCount(widthPx)
+            } else {
+                WidgetWaveformRenderer.mediumBarCount(widthPx)
+            }
+        val waveformBitmap = WidgetWaveformRenderer.render(snapshot, widthPx, heightPx, barCount)
+        val secondaryText = colorsFor(snapshot).secondaryText
 
         views.setViewVisibility(R.id.widget_waveform_row, View.VISIBLE)
         views.setImageViewBitmap(R.id.widget_waveform, waveformBitmap)
@@ -249,17 +245,6 @@ object CliBeatsWidgetRenderer {
         views.setTextColor(R.id.widget_time_elapsed, secondaryText)
         views.setTextViewText(R.id.widget_time_total, formatTime(snapshot.durationMs))
         views.setTextColor(R.id.widget_time_total, secondaryText)
-    }
-
-    private fun widgetWaveformWidthPx(
-        context: Context,
-        options: Bundle?,
-    ): Int {
-        val density = context.resources.displayMetrics.density
-        val widgetWidthDp =
-            options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, DEFAULT_WIDGET_WIDTH_DP)
-                ?: DEFAULT_WIDGET_WIDTH_DP
-        return ((widgetWidthDp - WAVEFORM_CHROME_DP).coerceAtLeast(160) * density).roundToInt()
     }
 
     private fun bindControls(
@@ -281,33 +266,59 @@ object CliBeatsWidgetRenderer {
         views.setTextColor(R.id.widget_btn_play_pause, colors.accentText)
         views.setOnClickPendingIntent(
             R.id.widget_btn_play_pause,
-            serviceActionPendingIntent(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, REQ_PLAY_PAUSE),
+            WidgetActions.service(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, REQ_PLAY_PAUSE),
         )
 
-        if (bucket == WidgetSizeBucket.MEDIUM_CARD || bucket == WidgetSizeBucket.LARGE_CARD || bucket == WidgetSizeBucket.COMPACT_BAR) {
-            views.setTextColor(R.id.widget_btn_prev, colors.primaryText)
-            views.setTextColor(R.id.widget_btn_next, colors.primaryText)
-            views.setOnClickPendingIntent(
-                R.id.widget_btn_prev,
-                serviceActionPendingIntent(context, PlaybackService.ACTION_WIDGET_PREV, REQ_PREV),
-            )
-            views.setOnClickPendingIntent(
-                R.id.widget_btn_next,
-                serviceActionPendingIntent(context, PlaybackService.ACTION_WIDGET_NEXT, REQ_NEXT),
-            )
+        val showsTransport =
+            bucket == WidgetSizeBucket.MEDIUM_CARD ||
+                bucket == WidgetSizeBucket.LARGE_CARD ||
+                bucket == WidgetSizeBucket.COMPACT_BAR
+        if (showsTransport) {
+            bindTransport(context, views, colors)
         }
-
-        if (bucket == WidgetSizeBucket.MEDIUM_CARD || bucket == WidgetSizeBucket.LARGE_CARD || bucket == WidgetSizeBucket.SMALL_SQUARE) {
-            views.setTextViewText(R.id.widget_btn_like, if (snapshot.isLiked) "[ ♥ ]" else "[ ♡ ]")
-            views.setTextColor(R.id.widget_btn_like, if (snapshot.isLiked) colors.accentText else colors.primaryText)
-            views.setOnClickPendingIntent(
-                R.id.widget_btn_like,
-                serviceActionPendingIntent(context, PlaybackService.ACTION_WIDGET_TOGGLE_LIKE, REQ_LIKE),
-            )
+        val showsLike =
+            bucket == WidgetSizeBucket.MEDIUM_CARD ||
+                bucket == WidgetSizeBucket.LARGE_CARD ||
+                bucket == WidgetSizeBucket.SMALL_SQUARE
+        if (showsLike) {
+            bindLike(context, views, snapshot, colors)
         }
     }
+}
 
-    private fun serviceActionPendingIntent(
+private fun bindTransport(
+    context: Context,
+    views: RemoteViews,
+    colors: WidgetColors,
+) {
+    views.setTextColor(R.id.widget_btn_prev, colors.primaryText)
+    views.setTextColor(R.id.widget_btn_next, colors.primaryText)
+    views.setOnClickPendingIntent(
+        R.id.widget_btn_prev,
+        WidgetActions.service(context, PlaybackService.ACTION_WIDGET_PREV, REQ_PREV),
+    )
+    views.setOnClickPendingIntent(
+        R.id.widget_btn_next,
+        WidgetActions.service(context, PlaybackService.ACTION_WIDGET_NEXT, REQ_NEXT),
+    )
+}
+
+private fun bindLike(
+    context: Context,
+    views: RemoteViews,
+    snapshot: WidgetStateSnapshot,
+    colors: WidgetColors,
+) {
+    views.setTextViewText(R.id.widget_btn_like, if (snapshot.isLiked) "[ ♥ ]" else "[ ♡ ]")
+    views.setTextColor(R.id.widget_btn_like, if (snapshot.isLiked) colors.accentText else colors.primaryText)
+    views.setOnClickPendingIntent(
+        R.id.widget_btn_like,
+        WidgetActions.service(context, PlaybackService.ACTION_WIDGET_TOGGLE_LIKE, REQ_LIKE),
+    )
+}
+
+private object WidgetActions {
+    fun service(
         context: Context,
         action: String,
         requestCode: Int,
@@ -317,7 +328,7 @@ object CliBeatsWidgetRenderer {
         return PendingIntent.getForegroundService(context, requestCode, intent, flags)
     }
 
-    private fun openAppPendingIntent(
+    fun openApp(
         context: Context,
         openPlayer: Boolean,
     ): PendingIntent {

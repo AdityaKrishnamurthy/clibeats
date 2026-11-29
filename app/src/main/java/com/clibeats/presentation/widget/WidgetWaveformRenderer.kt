@@ -2,10 +2,13 @@
 
 package com.clibeats.presentation.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.Bundle
 import com.clibeats.presentation.player.waveformFor
 import com.clibeats.presentation.theme.CliBeatsThemeMode
 import kotlin.math.floor
@@ -20,6 +23,8 @@ private const val BAR_SLOT_FILL = 0.56f
 private const val MIN_BAR_HEIGHT_FRACTION = 0.14f
 private const val INACTIVE_ALPHA = 78
 private const val PLAYED_ALPHA = 238
+private const val WAVEFORM_CHROME_DP = 84
+private const val DEFAULT_WIDGET_WIDTH_DP = 250
 
 /**
  * Draws the deterministic Now Playing waveform directly at the widget's physical pixel size.
@@ -30,11 +35,7 @@ private const val PLAYED_ALPHA = 238
  */
 object WidgetWaveformRenderer {
     fun render(
-        trackSeed: String,
-        progressFraction: Float,
-        accentArgb: Int,
-        themeMode: CliBeatsThemeMode,
-        isPlaying: Boolean,
+        snapshot: WidgetStateSnapshot,
         widthPx: Int,
         heightPx: Int,
         barCount: Int,
@@ -45,11 +46,16 @@ object WidgetWaveformRenderer {
 
         val out = Bitmap.createBitmap(safeWidth, safeHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val amplitudes = waveformFor(trackSeed, safeBarCount)
+        val amplitudes = waveformFor(snapshot.trackId.orEmpty(), safeBarCount)
         if (amplitudes.isEmpty()) return out
 
-        val isLight = themeMode == CliBeatsThemeMode.LIGHT
-        val activeBase = if (isPlaying) WidgetBackdropRenderer.ensureReadableAccent(accentArgb, isLight) else primaryText(isLight)
+        val isLight = snapshot.themeMode == CliBeatsThemeMode.LIGHT
+        val activeBase =
+            if (snapshot.isPlaying) {
+                WidgetBackdropRenderer.ensureReadableAccent(snapshot.accentArgb, isLight)
+            } else {
+                primaryText(isLight)
+            }
         val activeColor = withAlpha(activeBase, PLAYED_ALPHA)
         val neutral = if (isLight) Color.BLACK else Color.WHITE
         val inactiveColor = withAlpha(neutral, INACTIVE_ALPHA)
@@ -62,7 +68,7 @@ object WidgetWaveformRenderer {
         val centerY = safeHeight / 2f
         val minBarHeight = max(3f, safeHeight * MIN_BAR_HEIGHT_FRACTION)
         val maxBarHeight = safeHeight - 2f
-        val activeCutoff = (safeBarCount * progressFraction.coerceIn(0f, 1f)).roundToInt()
+        val activeCutoff = (safeBarCount * snapshot.progressFraction.coerceIn(0f, 1f)).roundToInt()
 
         for (index in 0 until safeBarCount) {
             val amplitude = amplitudes.getOrElse(index) { 0.35f }.coerceIn(0.08f, 1f)
@@ -75,12 +81,25 @@ object WidgetWaveformRenderer {
         return out
     }
 
+    fun contentWidthPx(
+        context: Context,
+        options: Bundle?,
+    ): Int {
+        val density = context.resources.displayMetrics.density
+        val widgetWidthDp =
+            options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, DEFAULT_WIDGET_WIDTH_DP)
+                ?: DEFAULT_WIDGET_WIDTH_DP
+        return ((widgetWidthDp - WAVEFORM_CHROME_DP).coerceAtLeast(160) * density).roundToInt()
+    }
+
     fun mediumBarCount(widthPx: Int): Int = (widthPx / 14).coerceIn(40, 72)
 
     fun largeBarCount(widthPx: Int): Int = (widthPx / 12).coerceIn(56, 96)
 
-    private fun withAlpha(color: Int, alpha: Int): Int =
-        Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+    private fun withAlpha(
+        color: Int,
+        alpha: Int,
+    ): Int = Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
     private fun primaryText(isLight: Boolean): Int = if (isLight) 0xFF111111.toInt() else 0xFFF2F2F2.toInt()
 }
