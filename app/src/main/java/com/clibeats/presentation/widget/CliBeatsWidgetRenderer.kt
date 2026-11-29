@@ -6,11 +6,13 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import com.clibeats.MainActivity
 import com.clibeats.R
+import com.clibeats.domain.model.WidgetStyle
 import com.clibeats.playback.service.PlaybackService
 import com.clibeats.presentation.player.formatTime
 import com.clibeats.presentation.theme.CliBeatsThemeMode
@@ -92,7 +94,7 @@ object CliBeatsWidgetRenderer {
         options: Bundle?,
     ): RemoteViews {
         val colors = colorsFor(snapshot)
-        if (!snapshot.hasTrack) return buildIdle(context, assets, colors)
+        if (!snapshot.hasTrack) return buildIdle(context, snapshot, assets, colors)
 
         val layoutId =
             when (bucket) {
@@ -105,6 +107,7 @@ object CliBeatsWidgetRenderer {
 
         val views = RemoteViews(context.packageName, layoutId)
         views.setImageViewBitmap(R.id.widget_backdrop, assets.backdrop)
+        bindGlassLayers(views, snapshot, colors)
         if (assets.framedArtwork != null) {
             views.setImageViewBitmap(R.id.widget_artwork, assets.framedArtwork)
         } else {
@@ -133,11 +136,13 @@ object CliBeatsWidgetRenderer {
 
     private fun buildIdle(
         context: Context,
+        snapshot: WidgetStateSnapshot,
         assets: WidgetVisualAssets,
         colors: WidgetColors,
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_clibeats_idle)
         views.setImageViewBitmap(R.id.widget_backdrop, assets.backdrop)
+        bindGlassLayers(views, snapshot, colors)
         views.setTextColor(R.id.widget_idle_prompt, colors.secondaryText)
         views.setTextColor(R.id.widget_idle_hint, colors.primaryText)
         views.setTextColor(R.id.widget_btn_resume, colors.accentText)
@@ -148,6 +153,25 @@ object CliBeatsWidgetRenderer {
         )
         views.setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent(context, openPlayer = false))
         return views
+    }
+
+    private fun bindGlassLayers(
+        views: RemoteViews,
+        snapshot: WidgetStateSnapshot,
+        colors: WidgetColors,
+    ) {
+        val isFrosted = snapshot.widgetStyle == WidgetStyle.FROSTED_GLASS
+        views.setViewVisibility(R.id.widget_grain, if (isFrosted) View.VISIBLE else View.GONE)
+        views.setImageViewResource(
+            R.id.widget_rim,
+            if (snapshot.themeMode == CliBeatsThemeMode.LIGHT) {
+                R.drawable.widget_glass_rim_light
+            } else {
+                R.drawable.widget_glass_rim_dark
+            },
+        )
+        val accentBarColor = if (snapshot.isPlaying) colors.accentText else Color.TRANSPARENT
+        views.setInt(R.id.widget_accent_bar, "setBackgroundColor", accentBarColor)
     }
 
     private fun bindOptionalHeaders(

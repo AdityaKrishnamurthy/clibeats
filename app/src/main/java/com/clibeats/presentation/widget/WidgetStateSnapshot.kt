@@ -24,6 +24,8 @@ data class WidgetStateSnapshot(
     val isLiked: Boolean = false,
     val outputLabel: String = "SPEAKER",
     val upNextLabel: String = "",
+    val wallpaperPrimaryArgb: Int? = null,
+    val wallpaperSecondaryArgb: Int? = null,
     val themeModeName: String = CliBeatsThemeMode.DARK.name,
     val accentArgb: Int = DEFAULT_ACCENT_ARGB,
     val widgetStyleName: String = WidgetStyle.FROSTED_GLASS.name,
@@ -60,6 +62,8 @@ data class WidgetRenderKey(
     val isLiked: Boolean,
     val outputLabel: String,
     val upNextLabel: String,
+    val wallpaperPrimaryArgb: Int?,
+    val wallpaperSecondaryArgb: Int?,
     val themeModeName: String,
     val accentArgb: Int,
     val widgetStyleName: String,
@@ -75,6 +79,8 @@ data class WidgetVisualAssetKey(
     val accentArgb: Int,
     val widgetStyleName: String,
     val isPlaying: Boolean,
+    val wallpaperPrimaryArgb: Int?,
+    val wallpaperSecondaryArgb: Int?,
 )
 
 fun WidgetStateSnapshot.toRenderKey(): WidgetRenderKey =
@@ -88,6 +94,8 @@ fun WidgetStateSnapshot.toRenderKey(): WidgetRenderKey =
         isLiked = isLiked,
         outputLabel = outputLabel,
         upNextLabel = upNextLabel,
+        wallpaperPrimaryArgb = wallpaperPrimaryArgb,
+        wallpaperSecondaryArgb = wallpaperSecondaryArgb,
         themeModeName = themeModeName,
         accentArgb = accentArgb,
         widgetStyleName = widgetStyleName,
@@ -103,6 +111,8 @@ fun WidgetStateSnapshot.toVisualAssetKey(effectiveAccentArgb: Int): WidgetVisual
         accentArgb = effectiveAccentArgb,
         widgetStyleName = widgetStyleName,
         isPlaying = isPlaying,
+        wallpaperPrimaryArgb = wallpaperPrimaryArgb,
+        wallpaperSecondaryArgb = wallpaperSecondaryArgb,
     )
 
 object WidgetSnapshotStore {

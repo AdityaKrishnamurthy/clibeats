@@ -5,38 +5,48 @@ package com.clibeats.presentation.widget
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.Rect
-import android.graphics.RectF
+import android.graphics.Shader
 import com.clibeats.domain.model.WidgetStyle
 import com.clibeats.presentation.theme.CliBeatsThemeMode
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private const val BACKDROP_WIDTH = 320
-private const val BACKDROP_HEIGHT = 160
-private const val BLUR_SAMPLE_WIDTH = 64
-private const val BLUR_SAMPLE_HEIGHT = 32
-private const val BLUR_RADIUS = 6
+private const val WASH_WIDTH_PX = 192
+private const val WASH_HEIGHT_PX = 96
 private const val ARTWORK_SIZE_PX = 144
-private const val BORDER_STROKE_PX = 2f
-private const val BORDER_RADIUS_PX = 24f
-private const val DARK_BG = 0xFF0D0D0D.toInt()
-private const val AMOLED_BG = 0xFF000000.toInt()
-private const val LIGHT_BG = 0xFFF4F4F0.toInt()
-private const val DARK_SCRIM_ALPHA = 188
-private const val AMOLED_SCRIM_ALPHA = 224
-private const val LIGHT_SCRIM_ALPHA = 200
-private const val ACTIVE_BORDER_ALPHA = 128
-private const val IDLE_BORDER_ALPHA = 54
+
+private const val DARK_BASE = 0xFF0E0F12.toInt()
+private const val AMOLED_BASE = 0xFF040406.toInt()
+private const val LIGHT_BASE = 0xFFF4F4F0.toInt()
+
+// Real translucency lets the launcher wallpaper show through the glass.
+private const val FROSTED_DARK_ALPHA = 156
+private const val FROSTED_AMOLED_ALPHA = 204
+private const val FROSTED_LIGHT_ALPHA = 166
+private const val SOLID_OPAQUE_ALPHA = 255
+
+private const val ART_GLOW_ALPHA_DARK = 68
+private const val ART_GLOW_ALPHA_LIGHT = 44
+private const val WALLPAPER_TINT_ALPHA = 48
+private const val DITHER_STRENGTH = 2
+private const val WALLPAPER_TOP_MIX = 0.24f
+private const val WALLPAPER_BOTTOM_MIX = 0.16f
 
 data class WidgetVisualAssets(
     val backdrop: Bitmap,
     val framedArtwork: Bitmap?,
 )
 
-/** Pure-Kotlin frosted-glass backdrop, framed cover art, and deterministic waveform progress bar renderer. */
+/**
+ * Pure-Kotlin frosted-glass backdrop and framed cover art renderer.
+ *
+ * The wash is ARGB_8888 (not RGB_565) so gradients keep full 8-bit channels and alpha, then
+ * receives deterministic triangular dithering to remove visible banding on dark wallpapers.
+ */
 object WidgetBackdropRenderer {
     fun render(
         artwork: Bitmap?,
@@ -47,8 +57,9 @@ object WidgetBackdropRenderer {
                 artwork = artwork,
                 themeMode = snapshot.themeMode,
                 accentArgb = snapshot.accentArgb,
+                wallpaperPrimaryArgb = snapshot.wallpaperPrimaryArgb,
+                wallpaperSecondaryArgb = snapshot.wallpaperSecondaryArgb,
                 style = snapshot.widgetStyle,
-                isPlaying = snapshot.isPlaying,
             )
         val framedArtwork =
             artwork?.let {
@@ -66,50 +77,29 @@ object WidgetBackdropRenderer {
         artwork: Bitmap?,
         themeMode: CliBeatsThemeMode,
         accentArgb: Int,
+        wallpaperPrimaryArgb: Int?,
+        wallpaperSecondaryArgb: Int?,
         style: WidgetStyle,
-        isPlaying: Boolean,
     ): Bitmap {
-        // RGB_565 keeps Binder parcel size at ~102 KB (320x160x2) well below launcher limits.
-        val out = Bitmap.createBitmap(BACKDROP_WIDTH, BACKDROP_HEIGHT, Bitmap.Config.RGB_565)
+        val out = Bitmap.createBitmap(WASH_WIDTH_PX, WASH_HEIGHT_PX, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val baseBg = baseColorFor(themeMode)
-        canvas.drawColor(baseBg)
+        val baseColor = baseColorFor(themeMode)
 
-        if (style == WidgetStyle.FROSTED_GLASS && artwork != null && !artwork.isRecycled) {
-            val blurred = createFrostedLayer(artwork)
-            val dst = Rect(0, 0, BACKDROP_WIDTH, BACKDROP_HEIGHT)
-            canvas.drawBitmap(blurred, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
-            blurred.recycle()
-
-            val scrimAlpha =
-                when (themeMode) {
-                    CliBeatsThemeMode.DARK, CliBeatsThemeMode.SYSTEM -> DARK_SCRIM_ALPHA
-                    CliBeatsThemeMode.AMOLED -> AMOLED_SCRIM_ALPHA
-                    CliBeatsThemeMode.LIGHT -> LIGHT_SCRIM_ALPHA
-                }
-            val scrimColor =
-                Color.argb(scrimAlpha, Color.red(baseBg), Color.green(baseBg), Color.blue(baseBg))
-            canvas.drawColor(scrimColor)
+        if (style == WidgetStyle.SOLID_TUI) {
+            canvas.drawColor(withAlpha(baseColor, SOLID_OPAQUE_ALPHA))
+            return out
         }
 
-        drawBorderAndStatusLine(canvas, themeMode, accentArgb, isPlaying)
+        drawGlassWash(
+            canvas = canvas,
+            baseColor = baseColor,
+            themeMode = themeMode,
+            wallpaperPrimaryArgb = wallpaperPrimaryArgb,
+            wallpaperSecondaryArgb = wallpaperSecondaryArgb,
+        )
+        drawArtGlow(canvas, artwork, accentArgb, themeMode)
+        applyTriangularDither(out)
         return out
-    }
-
-    internal fun boxBlur(
-        bitmap: Bitmap,
-        radius: Int,
-    ) {
-        val w = bitmap.width
-        val h = bitmap.height
-        if (w <= 1 || h <= 1 || radius <= 0) return
-
-        val pixels = IntArray(w * h)
-        val temp = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        horizontalPass(pixels, temp, w, h, radius)
-        verticalPass(temp, pixels, w, h, radius)
-        bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
     }
 
     internal fun ensureReadableAccent(
@@ -126,138 +116,164 @@ object WidgetBackdropRenderer {
             else -> accentArgb
         }
     }
-}
 
-private fun drawBorderAndStatusLine(
-    canvas: Canvas,
-    themeMode: CliBeatsThemeMode,
-    accentArgb: Int,
-    isPlaying: Boolean,
-) {
-    val borderColor =
-        if (isPlaying) {
-            Color.argb(ACTIVE_BORDER_ALPHA, Color.red(accentArgb), Color.green(accentArgb), Color.blue(accentArgb))
-        } else {
-            val neutral = if (themeMode == CliBeatsThemeMode.LIGHT) Color.BLACK else Color.WHITE
-            Color.argb(IDLE_BORDER_ALPHA, Color.red(neutral), Color.green(neutral), Color.blue(neutral))
-        }
-
-    val strokePaint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = BORDER_STROKE_PX
-            color = borderColor
-        }
-    val inset = BORDER_STROKE_PX / 2f
-    val rect = RectF(inset, inset, BACKDROP_WIDTH - inset, BACKDROP_HEIGHT - inset)
-    canvas.drawRoundRect(rect, BORDER_RADIUS_PX, BORDER_RADIUS_PX, strokePaint)
-
-    val barPaint = Paint().apply { color = if (isPlaying) accentArgb else borderColor }
-    canvas.drawRect(0f, BACKDROP_HEIGHT - 3f, BACKDROP_WIDTH.toFloat(), BACKDROP_HEIGHT.toFloat(), barPaint)
-}
-
-private fun renderFramedArtwork(
-    source: Bitmap,
-    themeMode: CliBeatsThemeMode,
-    accentArgb: Int,
-    isPlaying: Boolean,
-): Bitmap {
-    val out = Bitmap.createBitmap(ARTWORK_SIZE_PX, ARTWORK_SIZE_PX, Bitmap.Config.RGB_565)
-    val canvas = Canvas(out)
-    val srcRect = centerCropRect(source.width, source.height)
-    val dstRect = Rect(0, 0, ARTWORK_SIZE_PX, ARTWORK_SIZE_PX)
-    canvas.drawBitmap(source, srcRect, dstRect, Paint(Paint.FILTER_BITMAP_FLAG))
-
-    val framePaint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-            color =
-                if (isPlaying) {
-                    Color.argb(180, Color.red(accentArgb), Color.green(accentArgb), Color.blue(accentArgb))
-                } else {
-                    val neutral = if (themeMode == CliBeatsThemeMode.LIGHT) Color.BLACK else Color.WHITE
-                    Color.argb(72, Color.red(neutral), Color.green(neutral), Color.blue(neutral))
-                }
-        }
-    canvas.drawRect(1f, 1f, ARTWORK_SIZE_PX - 1f, ARTWORK_SIZE_PX - 1f, framePaint)
-    return out
-}
-
-private fun createFrostedLayer(source: Bitmap): Bitmap {
-    val tiny = Bitmap.createScaledBitmap(source, BLUR_SAMPLE_WIDTH, BLUR_SAMPLE_HEIGHT, true)
-    val soft = tiny.copy(Bitmap.Config.ARGB_8888, true)
-    if (tiny != source) tiny.recycle()
-    WidgetBackdropRenderer.boxBlur(soft, BLUR_RADIUS)
-    WidgetBackdropRenderer.boxBlur(soft, BLUR_RADIUS)
-    return soft
-}
-
-private fun horizontalPass(
-    src: IntArray,
-    dst: IntArray,
-    w: Int,
-    h: Int,
-    radius: Int,
-) {
-    val window = radius * 2 + 1
-    for (y in 0 until h) {
-        val rowOffset = y * w
-        for (x in 0 until w) {
-            var r = 0
-            var g = 0
-            var b = 0
-            for (dx in -radius..radius) {
-                val sx = min(w - 1, max(0, x + dx))
-                val c = src[rowOffset + sx]
-                r += (c shr 16) and 0xFF
-                g += (c shr 8) and 0xFF
-                b += c and 0xFF
+    private fun drawGlassWash(
+        canvas: Canvas,
+        baseColor: Int,
+        themeMode: CliBeatsThemeMode,
+        wallpaperPrimaryArgb: Int?,
+        wallpaperSecondaryArgb: Int?,
+    ) {
+        val glassAlpha = frostedAlphaFor(themeMode)
+        val topTint = blendRgb(baseColor, wallpaperPrimaryArgb ?: baseColor, WALLPAPER_TOP_MIX)
+        val bottomTint = blendRgb(baseColor, wallpaperSecondaryArgb ?: baseColor, WALLPAPER_BOTTOM_MIX)
+        val paint =
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+                shader =
+                    LinearGradient(
+                        0f,
+                        0f,
+                        WASH_WIDTH_PX.toFloat(),
+                        WASH_HEIGHT_PX.toFloat(),
+                        withAlpha(topTint, glassAlpha),
+                        withAlpha(bottomTint, (glassAlpha + 16).coerceAtMost(240)),
+                        Shader.TileMode.CLAMP,
+                    )
             }
-            dst[rowOffset + x] = Color.rgb(r / window, g / window, b / window)
-        }
+        canvas.drawRect(0f, 0f, WASH_WIDTH_PX.toFloat(), WASH_HEIGHT_PX.toFloat(), paint)
     }
-}
 
-private fun verticalPass(
-    src: IntArray,
-    dst: IntArray,
-    w: Int,
-    h: Int,
-    radius: Int,
-) {
-    val window = radius * 2 + 1
-    for (x in 0 until w) {
-        for (y in 0 until h) {
-            var r = 0
-            var g = 0
-            var b = 0
-            for (dy in -radius..radius) {
-                val sy = min(h - 1, max(0, y + dy))
-                val c = src[sy * w + x]
-                r += (c shr 16) and 0xFF
-                g += (c shr 8) and 0xFF
-                b += c and 0xFF
+    private fun drawArtGlow(
+        canvas: Canvas,
+        artwork: Bitmap?,
+        accentArgb: Int,
+        themeMode: CliBeatsThemeMode,
+    ) {
+        val artTone = artwork?.takeUnless { it.isRecycled }?.let { sampleAverageColor(it) } ?: accentArgb
+        val glowAlpha = if (themeMode == CliBeatsThemeMode.LIGHT) ART_GLOW_ALPHA_LIGHT else ART_GLOW_ALPHA_DARK
+        val paint =
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+                shader =
+                    RadialGradient(
+                        WASH_WIDTH_PX * 0.24f,
+                        WASH_HEIGHT_PX * 0.45f,
+                        WASH_WIDTH_PX * 0.65f,
+                        intArrayOf(
+                            withAlpha(artTone, glowAlpha),
+                            withAlpha(accentArgb, WALLPAPER_TINT_ALPHA / 2),
+                            Color.TRANSPARENT,
+                        ),
+                        floatArrayOf(0f, 0.55f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
             }
-            dst[y * w + x] = Color.rgb(r / window, g / window, b / window)
+        canvas.drawRect(0f, 0f, WASH_WIDTH_PX.toFloat(), WASH_HEIGHT_PX.toFloat(), paint)
+    }
+
+    private fun applyTriangularDither(bitmap: Bitmap) {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+
+        var seed = 0x517CC1B7
+        for (index in pixels.indices) {
+            val pixel = pixels[index]
+            val alpha = (pixel ushr 24) and 0xFF
+            if (alpha == 0) continue
+
+            seed = seed * 1664525 + 1013904223
+            val first = (seed ushr 24) and 0xFF
+            seed = seed * 1664525 + 1013904223
+            val second = (seed ushr 24) and 0xFF
+            val noise = (first - second) * DITHER_STRENGTH / 255f
+
+            val red = (((pixel ushr 16) and 0xFF) + noise).roundToInt().coerceIn(0, 255)
+            val green = (((pixel ushr 8) and 0xFF) + noise).roundToInt().coerceIn(0, 255)
+            val blue = ((pixel and 0xFF) + noise).roundToInt().coerceIn(0, 255)
+            pixels[index] = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
         }
-    }
-}
-
-private fun centerCropRect(
-    width: Int,
-    height: Int,
-): Rect {
-    val side = min(width, height).coerceAtLeast(1)
-    val left = ((width - side) / 2f).roundToInt()
-    val top = ((height - side) / 2f).roundToInt()
-    return Rect(left, top, left + side, top + side)
-}
-
-private fun baseColorFor(themeMode: CliBeatsThemeMode): Int =
-    when (themeMode) {
-        CliBeatsThemeMode.DARK, CliBeatsThemeMode.SYSTEM -> DARK_BG
-        CliBeatsThemeMode.AMOLED -> AMOLED_BG
-        CliBeatsThemeMode.LIGHT -> LIGHT_BG
+        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
     }
 
+    private fun renderFramedArtwork(
+        source: Bitmap,
+        themeMode: CliBeatsThemeMode,
+        accentArgb: Int,
+        isPlaying: Boolean,
+    ): Bitmap {
+        val out = Bitmap.createBitmap(ARTWORK_SIZE_PX, ARTWORK_SIZE_PX, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val srcRect = centerCropRect(source.width, source.height)
+        val dstRect = Rect(0, 0, ARTWORK_SIZE_PX, ARTWORK_SIZE_PX)
+        canvas.drawBitmap(source, srcRect, dstRect, Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
+
+        val neutral = if (themeMode == CliBeatsThemeMode.LIGHT) Color.BLACK else Color.WHITE
+        val framePaint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 2f
+                color = if (isPlaying) withAlpha(accentArgb, 180) else withAlpha(neutral, 72)
+            }
+        canvas.drawRect(1f, 1f, ARTWORK_SIZE_PX - 1f, ARTWORK_SIZE_PX - 1f, framePaint)
+        return out
+    }
+
+    private fun sampleAverageColor(bitmap: Bitmap): Int {
+        val tiny = Bitmap.createScaledBitmap(bitmap, 4, 4, true)
+        var red = 0
+        var green = 0
+        var blue = 0
+        for (y in 0 until 4) {
+            for (x in 0 until 4) {
+                val color = tiny.getPixel(x, y)
+                red += Color.red(color)
+                green += Color.green(color)
+                blue += Color.blue(color)
+            }
+        }
+        if (tiny !== bitmap) tiny.recycle()
+        return Color.rgb(red / 16, green / 16, blue / 16)
+    }
+
+    private fun blendRgb(
+        first: Int,
+        second: Int,
+        ratio: Float,
+    ): Int {
+        val inverse = 1f - ratio
+        val red = (Color.red(first) * inverse + Color.red(second) * ratio).roundToInt().coerceIn(0, 255)
+        val green = (Color.green(first) * inverse + Color.green(second) * ratio).roundToInt().coerceIn(0, 255)
+        val blue = (Color.blue(first) * inverse + Color.blue(second) * ratio).roundToInt().coerceIn(0, 255)
+        return Color.rgb(red, green, blue)
+    }
+
+    private fun withAlpha(
+        color: Int,
+        alpha: Int,
+    ): Int = Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+
+    private fun baseColorFor(themeMode: CliBeatsThemeMode): Int =
+        when (themeMode) {
+            CliBeatsThemeMode.DARK, CliBeatsThemeMode.SYSTEM -> DARK_BASE
+            CliBeatsThemeMode.AMOLED -> AMOLED_BASE
+            CliBeatsThemeMode.LIGHT -> LIGHT_BASE
+        }
+
+    private fun frostedAlphaFor(themeMode: CliBeatsThemeMode): Int =
+        when (themeMode) {
+            CliBeatsThemeMode.DARK, CliBeatsThemeMode.SYSTEM -> FROSTED_DARK_ALPHA
+            CliBeatsThemeMode.AMOLED -> FROSTED_AMOLED_ALPHA
+            CliBeatsThemeMode.LIGHT -> FROSTED_LIGHT_ALPHA
+        }
+
+    private fun centerCropRect(
+        width: Int,
+        height: Int,
+    ): Rect {
+        val side = min(width, height).coerceAtLeast(1)
+        val left = ((width - side) / 2f).roundToInt()
+        val top = ((height - side) / 2f).roundToInt()
+        return Rect(left, top, left + side, top + side)
+    }
+}
