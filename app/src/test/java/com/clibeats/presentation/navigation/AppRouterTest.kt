@@ -51,6 +51,19 @@ class AppRouterTest {
     }
 
     @Test
+    fun `back from a tab root returns to the tab you came from`() {
+        val router = AppRouter()
+        router.selectTab(MainTab.SEARCH)
+        router.selectTab(MainTab.LIBRARY)
+
+        assertThat(router.popBack()).isTrue()
+        assertThat(router.activeTab).isEqualTo(MainTab.SEARCH)
+
+        assertThat(router.popBack()).isTrue()
+        assertThat(router.activeTab).isEqualTo(MainTab.HOME)
+    }
+
+    @Test
     fun `settings lives in bottom tabs matching v2 6 1 navigation`() {
         val router = AppRouter()
 

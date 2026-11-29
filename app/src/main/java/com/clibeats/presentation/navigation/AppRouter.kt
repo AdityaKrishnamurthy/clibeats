@@ -22,6 +22,9 @@ class AppRouter(
     var activeTab: MainTab by mutableStateOf(startTab)
         private set
 
+    /** The tab Back returns to from a tab root, so history follows where you came from. */
+    private var previousTab: MainTab = startTab
+
     val currentRoute: AppRoute
         get() = utilityStack.lastOrNull() ?: stack(activeTab).last()
 
@@ -41,6 +44,7 @@ class AppRouter(
         return when {
             tab != activeTab -> {
                 utilityStack.clear()
+                previousTab = activeTab
                 activeTab = tab
                 false
             }
@@ -75,7 +79,7 @@ class AppRouter(
         }
     }
 
-    /** Pops the queue overlay, then the active tab's stack, then switches back to Home. */
+    /** Pops the queue overlay, then the active tab's stack, then returns to the previous tab. */
     fun popBack(): Boolean =
         when {
             utilityStack.isNotEmpty() -> {
@@ -90,7 +94,8 @@ class AppRouter(
             }
 
             activeTab != MainTab.HOME -> {
-                activeTab = MainTab.HOME
+                // Back from a tab root returns to the tab you came from (Home if there is no history).
+                activeTab = previousTab.takeIf { it != activeTab } ?: MainTab.HOME
                 true
             }
 
