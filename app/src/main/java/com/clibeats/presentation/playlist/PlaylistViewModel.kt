@@ -281,6 +281,14 @@ class PlaylistViewModel
             }
         }
 
+        /** Queues every song in [playlist] for offline download; songs already saved are skipped. */
+        fun downloadPlaylist(playlist: Playlist) {
+            viewModelScope.launch {
+                val tracks = playlistRepository.getSongsForPlaylistAsFlow(playlist.id).first()
+                downloadManager?.downloadAll(tracks)
+            }
+        }
+
         /** Renames one of your playlists (blank names are ignored). Its songs and cover are untouched. */
         fun renamePlaylist(
             playlist: Playlist,
