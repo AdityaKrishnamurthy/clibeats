@@ -1,3 +1,15 @@
+# CLIBeats v2.10.2 — Release Notes
+
+**Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.2.apk` (verify with `SHA256SUMS.txt`)
+
+Metadata embedded directly into downloaded files.
+
+## Downloads
+- **Artist, cover and lyrics embedded in every download:** songs saved to CLIBeats' private download storage now have their title, artist, album, cover artwork and synced/plain lyrics written into the audio file itself, so external players (VLC, etc.) show the full metadata instead of "Unknown Artist".
+- **Move from cache with metadata:** moving songs from the streaming cache or downloads folder to a user-chosen directory continues to compile the same metadata before writing.
+
+---
+
 # CLIBeats v2.10.1 — Release Notes
 
 **Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.1.apk` (verify with `SHA256SUMS.txt`)

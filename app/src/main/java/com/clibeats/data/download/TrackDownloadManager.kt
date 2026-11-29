@@ -199,6 +199,7 @@ class TrackDownloadManager
             val chunksFile = store.chunksFile(hash)
             try {
                 store.existingDownload(track.id)?.let { existing ->
+                    scope.launch { exporter?.embedMetadataIntoFile(existing, track) }
                     updateStatus(track.id, DownloadStatus.Completed(existing))
                     onlineLyrics?.let { lyrics -> scope.launch { lyrics.get().prefetch(track) } }
                     keepCover(track)
@@ -213,6 +214,9 @@ class TrackDownloadManager
                     }.getOrNull()
                 if (cached != null) {
                     val file = store.saveCompleted(track, hash, partFile, cached)
+                    // Embed title, artist, album, cover and lyrics into the downloaded file so external
+                    // players (VLC, etc.) show the full metadata instead of "Unknown Artist".
+                    scope.launch { exporter?.embedMetadataIntoFile(file, track) }
                     updateStatus(track.id, DownloadStatus.Completed(file))
                     // The lyrics come along (looked up now, while online), so the song shows them offline too.
                     onlineLyrics?.let { lyrics -> scope.launch { lyrics.get().prefetch(track) } }
@@ -276,6 +280,9 @@ class TrackDownloadManager
                     }
                 if (format != null) {
                     val file = store.saveCompleted(track, hash, partFile, format)
+                    // Embed title, artist, album, cover and lyrics into the downloaded file so external
+                    // players (VLC, etc.) show the full metadata instead of "Unknown Artist".
+                    scope.launch { exporter?.embedMetadataIntoFile(file, track) }
                     updateStatus(track.id, DownloadStatus.Completed(file))
                     // The lyrics come along (looked up now, while online), so the song shows them offline too.
                     onlineLyrics?.let { lyrics -> scope.launch { lyrics.get().prefetch(track) } }
