@@ -361,6 +361,7 @@ fun PlaylistScreen(
     playlistActions?.let { playlist ->
         PlaylistActionsDialog(
             playlist = playlist,
+            canDelete = !playlist.isLocalFilePlaylist(),
             onDownload = {
                 viewModel.downloadPlaylist(playlist)
                 playlistActions = null
@@ -595,6 +596,7 @@ internal fun SortButton(
 @Composable
 private fun PlaylistActionsDialog(
     playlist: Playlist,
+    canDelete: Boolean,
     onDownload: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
@@ -624,8 +626,10 @@ private fun PlaylistActionsDialog(
                 TextButton(onClick = onDownload) {
                     Text("DOWNLOAD FOR OFFLINE", color = accent)
                 }
-                TextButton(onClick = onDelete) {
-                    Text("DELETE PLAYLIST", color = MaterialTheme.colorScheme.error)
+                if (canDelete) {
+                    TextButton(onClick = onDelete) {
+                        Text("DELETE PLAYLIST", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         },
