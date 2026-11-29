@@ -125,7 +125,8 @@ class LibrarySnapshotManager
 
         @RequiresApi(Build.VERSION_CODES.Q)
         private fun deletePublicCopies(): Int {
-            val resolver = context.contentResolver
+            // A Context without a resolver (e.g. a test double) has no public copies to delete.
+            val resolver = runCatching { context.contentResolver }.getOrNull() ?: return 0
             val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
             val ids =
                 resolver.query(

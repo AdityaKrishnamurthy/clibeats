@@ -179,20 +179,27 @@ internal fun DownloadsSettingsBlock(
             Text(text = formatSize(downloadedBytes), style = MaterialTheme.typography.headlineSmall, color = accent)
             Text(
                 text =
-                    "Saved for offline with their covers and lyrics in app storage. Move them to any folder " +
+                    "Saved for offline with their covers and lyrics in app storage. Export them to any folder " +
                         "on your phone with artist details, cover art, and lyrics compiled in, or remove them here.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text(
+                text =
+                    "Format: lossless original (no re-encode) \u00b7 .mka for Opus, .m4a for AAC, " +
+                        ".flac for FLAC, .mp3 for MP3",
+                style = MaterialTheme.typography.labelSmall,
+                color = accent,
+            )
             if (downloadedItems.isNotEmpty()) {
                 TuiButton(
-                    text = if (moveCache.isMoving) "MOVING..." else "MOVE FROM CACHE",
+                    text = if (moveCache.isMoving) "EXPORTING..." else "EXPORT TO FOLDER",
                     enabled = !moveCache.isMoving,
                     onClick = moveCache.onMoveAll,
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .semantics { contentDescription = "Move downloaded songs to folder" },
+                            .semantics { contentDescription = "Export downloaded songs to folder" },
                 )
                 TuiButton(
                     text = "DELETE ALL DOWNLOADS",
@@ -406,12 +413,12 @@ private fun ManageDownloadItemRow(
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onMove != null) {
                 Text(
-                    text = "[ MOVE ]",
+                    text = "[ EXPORT ]",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (moveEnabled) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier =
                         Modifier
-                            .semantics { contentDescription = "Move ${item.title} to folder" }
+                            .semantics { contentDescription = "Export ${item.title} to folder" }
                             .clickable(enabled = moveEnabled, onClick = onMove)
                             .padding(4.dp),
                 )

@@ -124,7 +124,8 @@ internal fun PlaylistBrowser(
     onCreateClick: () -> Unit,
     onImportClick: () -> Unit,
     onPlaylistClick: (Playlist) -> Unit,
-    onDeleteClick: (Playlist) -> Unit,
+    /** Opens the playlist's hold menu (download for offline, delete). */
+    onPlaylistLongClick: (Playlist) -> Unit,
     onPlayPlaylist: (Playlist) -> Unit = {},
     onPlayPinned: (String) -> Unit = {},
     /** Owned by the screen, so the list is where you left it after opening a playlist and coming back. */
@@ -178,7 +179,7 @@ internal fun PlaylistBrowser(
                 coverUrl = state.covers[playlist.id],
                 glyph = "♫",
                 onClick = { onPlaylistClick(playlist) },
-                onLongClick = { onDeleteClick(playlist) },
+                onLongClick = { onPlaylistLongClick(playlist) },
                 onPlay = { onPlayPlaylist(playlist) },
             )
         }
@@ -193,6 +194,7 @@ internal fun PlaylistBrowser(
                 glyph = "♫",
                 local = true,
                 onClick = { onPlaylistClick(playlist) },
+                onLongClick = { onPlaylistLongClick(playlist) },
                 onPlay = { onPlayPlaylist(playlist) },
             )
         }
@@ -387,7 +389,7 @@ private fun PlaylistTile(
             Modifier.combinedClickable(
                 onClick = entry.onClick,
                 onLongClick = entry.onLongClick,
-                onLongClickLabel = entry.onLongClick?.let { "Delete playlist" },
+                onLongClickLabel = entry.onLongClick?.let { "Playlist actions" },
             ),
     ) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
@@ -429,7 +431,7 @@ private fun PlaylistRow(
                 .combinedClickable(
                     onClick = entry.onClick,
                     onLongClick = entry.onLongClick,
-                    onLongClickLabel = entry.onLongClick?.let { "Delete playlist" },
+                    onLongClickLabel = entry.onLongClick?.let { "Playlist actions" },
                 ).padding(vertical = if (details) 8.dp else 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

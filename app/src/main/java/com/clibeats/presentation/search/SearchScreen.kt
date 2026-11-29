@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -90,13 +91,17 @@ fun SearchScreen(
     }
     val searchFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    // Double-tapping the Search tab focuses the box and opens the keyboard (one-shot).
+    // Double-tapping the Search tab focuses the box and opens the keyboard (one-shot). Focus first, then
+    // show the IME on a later frame: showing it in the same frame as requestFocus() opened a keyboard
+    // with no input connection while Search was still sliding in from Home, so typing did nothing.
     LaunchedEffect(focusRequested) {
-        if (focusRequested) {
+        if (!focusRequested) return@LaunchedEffect
+        repeat(SEARCH_FOCUS_FRAMES) {
             runCatching { searchFocus.requestFocus() }
-            keyboard?.show()
-            onFocusHandled()
+            withFrameNanos { }
         }
+        keyboard?.show()
+        onFocusHandled()
     }
     val trackActions: TrackActionsViewModel = hiltViewModel()
     val downloadedIds by trackActions.downloadedTrackIds.collectAsStateWithLifecycle()
@@ -521,3 +526,6 @@ private fun OpenedSearchPlaylist(
     }
     menuTrack?.let { track -> SongActionsSheet(track = track, onDismiss = { menuTrack = null }) }
 }
+
+/** Frames to wait for the field to attach and take focus before opening the IME. */
+private const val SEARCH_FOCUS_FRAMES = 3

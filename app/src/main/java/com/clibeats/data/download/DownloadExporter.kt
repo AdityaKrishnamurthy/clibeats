@@ -461,13 +461,14 @@ class DownloadExporter
                         ?: sniffOrFromFile(file)
                 val ext =
                     when (resolved.extension) {
-                        "webm" -> "weba"
+                        // YouTube's Opus streams are WebM/Matroska containers. Audio-only Matroska is .mka:
+                        // music players and Android's media scanner treat it as audio, unlike .webm (video)
+                        // and .weba (not recognised by most players, which made exports look like "no audio").
+                        "webm" -> "mka"
                         else -> resolved.extension
                     }
-                // Use octet-stream for .weba so Android's SAF ExternalStorageProvider keeps the .weba extension
-                // instead of rewriting it to .webm (which Android file pickers categorize as video).
                 val mime =
-                    if (ext == "weba") "application/octet-stream" else resolved.mimeType
+                    if (ext == "mka") "audio/x-matroska" else resolved.mimeType
                 return ExportSpec(extension = ext, mimeType = mime)
             }
 

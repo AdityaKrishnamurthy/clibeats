@@ -62,6 +62,7 @@ import com.clibeats.presentation.theme.CliBeatsBackground
 import com.clibeats.presentation.theme.CliBeatsSurface
 import com.clibeats.presentation.theme.CliBeatsTextPrimary
 import com.clibeats.presentation.theme.CliBeatsTextSecondary
+import com.clibeats.presentation.theme.LocalAccentColor
 import java.text.Collator
 
 enum class PlaylistFilter { ALL, LOCAL_M3U }
@@ -83,6 +84,7 @@ fun PlaylistScreen(
     val browserGridState = rememberLazyGridState()
     var showCreateDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Playlist?>(null) }
+    var playlistActions by remember { mutableStateOf<Playlist?>(null) }
     var addToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
     var coverChangePlaylist by remember { mutableStateOf<Playlist?>(null) }
     var pendingClear by remember { mutableStateOf<ClearTarget?>(null) }
@@ -289,7 +291,7 @@ fun PlaylistScreen(
                             onCreateClick = { showCreateDialog = true },
                             onImportClick = { showImport = true },
                             onPlaylistClick = { viewModel.selectPlaylist(it.id) },
-                            onDeleteClick = { pendingDelete = it },
+                            onPlaylistLongClick = { playlistActions = it },
                             onPlayPlaylist = { viewModel.playNow(it) },
                             onPlayPinned = { viewModel.playNow(null, pinned = it) },
                             gridState = browserGridState,
@@ -354,6 +356,21 @@ fun PlaylistScreen(
                 }
             },
             onDismiss = { pendingClear = null },
+        )
+    }
+    playlistActions?.let { playlist ->
+        PlaylistActionsDialog(
+            playlist = playlist,
+            canDelete = !playlist.isLocalFilePlaylist(),
+            onDownload = {
+                viewModel.downloadPlaylist(playlist)
+                playlistActions = null
+            },
+            onDelete = {
+                playlistActions = null
+                pendingDelete = playlist
+            },
+            onDismiss = { playlistActions = null },
         )
     }
     pendingDelete?.let { playlist ->
@@ -573,6 +590,54 @@ internal fun SortButton(
             }
         }
     }
+}
+
+/** Hold menu for a playlist: download every song for offline, or delete the playlist. */
+@Composable
+private fun PlaylistActionsDialog(
+    playlist: Playlist,
+    canDelete: Boolean,
+    onDownload: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val accent = LocalAccentColor.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.border(1.dp, accent),
+        title = { Text("> ${playlist.name}", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "${playlist.trackCount} tracks",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CliBeatsTextSecondary,
+                )
+                Text(
+                    text =
+                        "Download every song for offline, or delete the playlist. " +
+                            "Songs already saved are skipped.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                TextButton(onClick = onDownload) {
+                    Text("DOWNLOAD FOR OFFLINE", color = accent)
+                }
+                if (canDelete) {
+                    TextButton(onClick = onDelete) {
+                        Text("DELETE PLAYLIST", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = CliBeatsTextSecondary) }
+        },
+        containerColor = CliBeatsSurface,
+    )
 }
 
 private const val SORT_HINT_MS = 1_300L

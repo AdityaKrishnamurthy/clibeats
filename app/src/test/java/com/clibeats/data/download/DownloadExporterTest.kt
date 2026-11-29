@@ -31,7 +31,7 @@ class DownloadExporterTest {
     }
 
     @Test
-    fun `resolveExportSpec preserves lossless flac and converts webm container to weba audio`() {
+    fun `resolveExportSpec preserves lossless flac and exports webm audio as mka`() {
         val flac = tempFolder.newFile("test.flac")
         flac.writeBytes(byteArrayOf('f'.code.toByte(), 'L'.code.toByte(), 'a'.code.toByte(), 'C'.code.toByte(), 0, 0))
         val flacSpec = DownloadExporter.resolveExportSpec(flac, "audio/flac")
@@ -41,6 +41,7 @@ class DownloadExporterTest {
         val webm = tempFolder.newFile("test.webm")
         webm.writeBytes(byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte(), 0, 0))
         val webmSpec = DownloadExporter.resolveExportSpec(webm, "audio/webm")
-        assertThat(webmSpec.extension).isEqualTo("weba")
+        assertThat(webmSpec.extension).isEqualTo("mka")
+        assertThat(webmSpec.mimeType).isEqualTo("audio/x-matroska")
     }
 }
