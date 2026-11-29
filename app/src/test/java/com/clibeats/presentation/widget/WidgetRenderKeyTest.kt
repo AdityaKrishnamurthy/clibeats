@@ -34,13 +34,28 @@ class WidgetRenderKeyTest {
         assertThat(base.copy(isPlaying = false).toRenderKey()).isNotEqualTo(base.toRenderKey())
         assertThat(base.copy(isLiked = true).toRenderKey()).isNotEqualTo(base.toRenderKey())
         assertThat(base.copy(outputLabel = "BUDS").toRenderKey()).isNotEqualTo(base.toRenderKey())
+        assertThat(base.copy(upNextLabel = "Next Song · Artist").toRenderKey()).isNotEqualTo(base.toRenderKey())
         assertThat(
             base.copy(widgetStyleName = WidgetStyle.SOLID_TUI.name).toRenderKey(),
         ).isNotEqualTo(base.toRenderKey())
     }
 
     @Test
-    fun `resolveBucket maps 2x2 4x1 and 4x2 sizes properly`() {
+    fun `wallpaper palette changes refresh the frosted glass assets`() {
+        val base = WidgetStateSnapshot(trackId = "t1", title = "Song")
+        val tinted = base.copy(wallpaperPrimaryArgb = 0xFF336699.toInt())
+
+        assertThat(tinted.toRenderKey()).isNotEqualTo(base.toRenderKey())
+        assertThat(tinted.toVisualAssetKey(tinted.accentArgb)).isNotEqualTo(base.toVisualAssetKey(base.accentArgb))
+    }
+
+    @Test
+    fun `resolveBucket maps 2x1 2x2 4x1 4x2 and 4x3 sizes properly`() {
+        val mini =
+            Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 56)
+            }
         val small =
             Bundle().apply {
                 putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
@@ -56,11 +71,28 @@ class WidgetRenderKeyTest {
                 putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
                 putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 130)
             }
+        val large =
+            Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 190)
+            }
 
+        assertThat(CliBeatsWidgetRenderer.resolveBucket(mini)).isEqualTo(WidgetSizeBucket.MINI_PILL)
         assertThat(CliBeatsWidgetRenderer.resolveBucket(small)).isEqualTo(WidgetSizeBucket.SMALL_SQUARE)
         assertThat(CliBeatsWidgetRenderer.resolveBucket(compact)).isEqualTo(WidgetSizeBucket.COMPACT_BAR)
         assertThat(CliBeatsWidgetRenderer.resolveBucket(medium)).isEqualTo(WidgetSizeBucket.MEDIUM_CARD)
+        assertThat(CliBeatsWidgetRenderer.resolveBucket(large)).isEqualTo(WidgetSizeBucket.LARGE_CARD)
         assertThat(CliBeatsWidgetRenderer.resolveBucket(null)).isEqualTo(WidgetSizeBucket.MEDIUM_CARD)
+    }
+
+    @Test
+    fun `waveform bar counts stay dense enough across widget widths`() {
+        assertThat(WidgetWaveformRenderer.mediumBarCount(480)).isIn(40..72)
+        assertThat(WidgetWaveformRenderer.mediumBarCount(1400)).isIn(40..72)
+        assertThat(WidgetWaveformRenderer.largeBarCount(480)).isIn(56..96)
+        assertThat(WidgetWaveformRenderer.largeBarCount(1400)).isIn(56..96)
+        assertThat(WidgetWaveformRenderer.largeBarCount(1400))
+            .isGreaterThan(WidgetWaveformRenderer.mediumBarCount(1400))
     }
 
     @Test
