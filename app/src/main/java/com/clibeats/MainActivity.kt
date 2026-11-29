@@ -150,10 +150,26 @@ private fun AppContent(
     val stateHolder = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
 
+    var focusSearch by remember { mutableStateOf(false) }
+    // Double-tap can arrive while the pager is still sliding from Home; focus once Search settles.
+    var pendingSearchFocus by remember { mutableStateOf(false) }
+    var toggleSearchSource by remember { mutableStateOf(false) }
+    var lastSearchTapAt by remember { mutableLongStateOf(0L) }
+    var pendingSearchToggle by remember { mutableStateOf<Job?>(null) }
+    var toggleHomeSource by remember { mutableStateOf(false) }
+    var toggleLibraryMode by remember { mutableStateOf(false) }
+    var settingsToList by remember { mutableStateOf(false) }
+
     // A tab tapped (or a route opened): the pager follows. While it's moving there, the pager settling on the page
     // it started from must not switch the tab back (that left you stuck on Search after tapping Library).
     var pagerTarget by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(router.activeTab) {
+        // A pending single-tap source toggle must not fire after leaving Search.
+        if (router.activeTab != MainTab.SEARCH) {
+            pendingSearchToggle?.cancel()
+            pendingSearchToggle = null
+            pendingSearchFocus = false
+        }
         val target = router.activeTab.ordinal
         if (pagerState.currentPage != target || pagerState.targetPage != target) {
             pagerTarget = target
@@ -164,27 +180,25 @@ private fun AppContent(
                     pagerState.scrollToPage(target)
                 }
             } finally {
-                pagerTarget = null
+                // A newer tab tap may have replaced the target; only clear our own.
+                if (pagerTarget == target) pagerTarget = null
             }
         }
     }
     LaunchedEffect(pagerState.settledPage, pagerTarget) {
         if (pagerTarget != null) return@LaunchedEffect
         val settledTab = tabs[pagerState.settledPage]
+        if (settledTab == MainTab.SEARCH && pendingSearchFocus) {
+            pendingSearchFocus = false
+            focusSearch = true
+        }
         if (settledTab != router.activeTab && router.currentRoute != AppRoute.Queue) {
             router.selectTab(settledTab)
         }
     }
 
-    var focusSearch by remember { mutableStateOf(false) }
-    var toggleSearchSource by remember { mutableStateOf(false) }
-    var lastSearchTapAt by remember { mutableLongStateOf(0L) }
-    var pendingSearchToggle by remember { mutableStateOf<Job?>(null) }
-    var toggleHomeSource by remember { mutableStateOf(false) }
-    var toggleLibraryMode by remember { mutableStateOf(false) }
-    var settingsToList by remember { mutableStateOf(false) }
-
     val onTabSelected: (MainTab) -> Unit = { tab ->
+        if (tab != MainTab.SEARCH) pendingSearchFocus = false
         val wasAtRoot = router.activeTab == tab && router.isAtTabRoot(tab)
         val reTapAtRoot = router.selectTab(tab)
         if (tab == MainTab.SEARCH) {
@@ -194,7 +208,12 @@ private fun AppContent(
             pendingSearchToggle?.cancel()
             pendingSearchToggle = null
             when {
-                doubleTap -> focusSearch = true
+                doubleTap ->
+                    if (pagerState.currentPage == MainTab.SEARCH.ordinal && !pagerState.isScrollInProgress) {
+                        focusSearch = true
+                    } else {
+                        pendingSearchFocus = true
+                    }
                 wasAtRoot ->
                     pendingSearchToggle =
                         scope.launch {
