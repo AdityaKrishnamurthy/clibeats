@@ -138,6 +138,42 @@ class AudioTagWriterTest {
         assertThat(TagLyricsReader.read(ByteArraySource(mp3))).containsExactly("[00:01.00]One more time")
     }
 
+    @Test
+    fun `normalizeAlbum and primaryAlbumArtist sanitize blank and featured credits`() {
+        assertThat(AudioExportMetadata.normalizeAlbum("", "Nightcall")).isEqualTo("Nightcall")
+        assertThat(AudioExportMetadata.normalizeAlbum("Unknown Album", "Nightcall")).isEqualTo("Nightcall")
+        assertThat(AudioExportMetadata.normalizeAlbum("OutRun", "Nightcall")).isEqualTo("OutRun")
+
+        assertThat(AudioExportMetadata.primaryAlbumArtist("Daft Punk feat. Pharrell Williams"))
+            .isEqualTo("Daft Punk")
+        assertThat(AudioExportMetadata.primaryAlbumArtist("Artist A & Artist B")).isEqualTo("Artist A")
+        assertThat(AudioExportMetadata.primaryAlbumArtist("Unknown Artist")).isNull()
+    }
+
+    @Test
+    fun `AudioTagWriter detects WebP image header and Mp4FastStartRemuxer detects fragmented moof`() {
+        val webpHeader =
+            "RIFF".toByteArray(Charsets.ISO_8859_1) +
+                byteArrayOf(10, 0, 0, 0) +
+                "WEBPVP8 ".toByteArray(Charsets.ISO_8859_1)
+        assertThat(AudioTagWriter.isWebp(webpHeader)).isTrue()
+        assertThat(AudioTagWriter.sniffImageMime(webpHeader, "image/jpeg")).isEqualTo("image/webp")
+
+        val progressiveFile =
+            tempFolder.newFile("progressive.m4a").apply {
+                writeBytes(buildMinimalProgressiveMp4(byteArrayOf(1, 2, 3, 4)))
+            }
+        assertThat(Mp4FastStartRemuxer.isFragmentedMp4(progressiveFile)).isFalse()
+
+        val fragmentedBytes =
+            mp4Box("ftyp", "dash".toByteArray() + ByteArray(4)) +
+                mp4Box("moov", ByteArray(8)) +
+                mp4Box("moof", ByteArray(8)) +
+                mp4Box("mdat", byteArrayOf(1, 2, 3))
+        val fragmentedFile = tempFolder.newFile("fragmented.m4a").apply { writeBytes(fragmentedBytes) }
+        assertThat(Mp4FastStartRemuxer.isFragmentedMp4(fragmentedFile)).isTrue()
+    }
+
     private fun buildMinimalProgressiveMp4(mdatPayload: ByteArray): ByteArray {
         val ftyp = mp4Box("ftyp", "M4A ".toByteArray() + ByteArray(8))
         val mdatHeader = 8
