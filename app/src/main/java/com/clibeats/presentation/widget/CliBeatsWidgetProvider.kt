@@ -9,7 +9,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 
-class CliBeatsWidgetProvider : AppWidgetProvider() {
+open class CliBeatsWidgetProvider : AppWidgetProvider() {
     @EntryPoint
     @InstallIn(SingletonComponent::class)
     interface WidgetEntryPoint {

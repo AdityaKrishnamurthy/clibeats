@@ -3,7 +3,6 @@
 package com.clibeats.presentation.widget
 
 import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -15,6 +14,7 @@ import coil.request.SuccessResult
 import com.clibeats.data.preferences.AppPreferences
 import com.clibeats.domain.model.AudioOutput
 import com.clibeats.domain.model.PlaybackState
+import com.clibeats.domain.model.Track
 import com.clibeats.domain.model.WidgetStyle
 import com.clibeats.domain.repository.LibraryRepository
 import com.clibeats.domain.repository.PlaybackRepository
@@ -86,8 +86,9 @@ class WidgetUpdateCoordinator
                         likedIdsFlow,
                         audioOutputMonitor.current,
                         themeConfigFlow,
-                    ) { playback, likedIds, output, (modeName, accentName, widgetStyle) ->
-                        buildSnapshot(playback, likedIds, output, modeName, accentName, widgetStyle)
+                        playbackRepository.queueState,
+                    ) { playback, likedIds, output, (modeName, accentName, widgetStyle), queue ->
+                        buildSnapshot(playback, likedIds, output, modeName, accentName, widgetStyle, queue)
                     }
                         .distinctUntilChanged { a, b -> a.toRenderKey() == b.toRenderKey() }
                         .debounce(WIDGET_DEBOUNCE_MS)
@@ -108,8 +109,13 @@ class WidgetUpdateCoordinator
             modeName: String,
             accentName: String,
             widgetStyle: WidgetStyle,
+            queue: List<Track>,
         ): WidgetStateSnapshot {
             val track = playback.currentTrack
+            val upNext =
+                playback.currentIndex
+                    .takeIf { it >= 0 }
+                    ?.let { queue.getOrNull(it + 1) }
             val nightMask = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
             val systemDark = nightMask == Configuration.UI_MODE_NIGHT_YES
             val storedMode = CliBeatsThemeMode.entries.firstOrNull { it.name == modeName } ?: CliBeatsThemeMode.DARK
@@ -125,6 +131,7 @@ class WidgetUpdateCoordinator
                 isPlaying = playback.isPlaying,
                 isLiked = track != null && track.id in likedIds,
                 outputLabel = outputBadgeLabel(output),
+                upNextLabel = upNext?.let { "${it.title} · ${it.artist}" }.orEmpty(),
                 themeModeName = resolvedMode.name,
                 accentArgb = accentArgb,
                 widgetStyleName = widgetStyle.name,
@@ -136,7 +143,10 @@ class WidgetUpdateCoordinator
         private suspend fun pushToLaunchers(snapshot: WidgetStateSnapshot) {
             WidgetSnapshotStore.save(context, snapshot)
             val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, CliBeatsWidgetProvider::class.java))
+            val ids =
+                CliBeatsWidgetComponents.all(context)
+                    .flatMap { component -> manager.getAppWidgetIds(component).toList() }
+                    .distinct()
             if (ids.isEmpty()) return
 
             val artwork = loadArtworkIfChanged(snapshot.artworkUrl)
