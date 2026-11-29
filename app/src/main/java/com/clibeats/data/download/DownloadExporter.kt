@@ -200,6 +200,33 @@ class DownloadExporter
             }
         }
 
+        /**
+         * Embeds title, artist, album, cover art and lyrics directly into a downloaded audio file
+         * so that external players (VLC, etc.) show the full metadata instead of "Unknown Artist".
+         * Returns true when at least one tag was written.
+         */
+        suspend fun embedMetadataIntoFile(
+            targetFile: File,
+            track: Track,
+        ): Boolean {
+            if (!targetFile.isFile || targetFile.length() <= 0L) return false
+            return runCatching {
+                val lrcText = resolveLyricsText(track)
+                val coverBytes = resolveCoverBytes(track.artworkUrl)
+                val meta =
+                    AudioExportMetadata(
+                        title = track.title,
+                        artist = track.artist,
+                        album = track.album,
+                        albumArtist = track.artist,
+                        lyrics = lrcText,
+                        coverArt = coverBytes,
+                    )
+                if (!meta.hasAnyTag()) return false
+                AudioTagWriter.write(targetFile, meta)
+            }.getOrDefault(false)
+        }
+
         private suspend fun compileMetadata(
             targetFile: File,
             track: Track,
