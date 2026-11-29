@@ -1,3 +1,5 @@
+@file:Suppress("MagicNumber", "ReturnCount")
+
 package com.clibeats.data.download
 
 import android.media.MediaCodec
