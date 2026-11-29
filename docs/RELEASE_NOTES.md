@@ -1,3 +1,23 @@
+# CLIBeats v2.10.3 — Release Notes
+
+**Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.3.apk` (verify with `SHA256SUMS.txt`)
+
+Small fixes for exports, playlist downloads, navigation, and search.
+
+## Downloads & export
+- **Exports are now standard audio files:** Opus downloads are written as `.mka` (audio-only Matroska) instead of `.weba`, so Harmonoid, VLC, and Android's media scanner recognise them as music. AAC stays `.m4a`, FLAC stays `.flac`, MP3 stays `.mp3`. Exports remain lossless and bit-exact — the original audio stream is never re-encoded.
+- **Clearer export controls:** Settings → Downloads now says **`[ EXPORT TO FOLDER ]`** (and `[ EXPORT ]` per song) and shows the format used.
+- **Download a whole playlist:** long-press any playlist and choose **`DOWNLOAD FOR OFFLINE`** to queue every song. Already-downloaded songs are skipped.
+
+## Navigation
+- **Back returns to the tab you came from:** from a tab's root, Back now goes to the previous tab instead of always jumping to Home.
+- **Fewer stuck tab switches:** a cancelled pager animation can no longer clear the next tab's target, and a delayed Search source toggle no longer fires after you leave Search.
+
+## Search
+- **Double-tap Search now types:** focus is requested after the Search tab settles, and the keyboard opens only once the field has an input connection. Previously the keyboard could open while Search was still sliding in, so keystrokes went nowhere.
+
+---
+
 # CLIBeats v2.10.2 — Release Notes
 
 **Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.2.apk` (verify with `SHA256SUMS.txt`)
