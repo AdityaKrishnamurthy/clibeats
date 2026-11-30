@@ -116,24 +116,29 @@ object TagLyricsReader {
     private fun ogg(source: ByteSource): List<String> {
         val packets = mutableListOf<ByteArray>()
         var current = java.io.ByteArrayOutputStream()
+        val size = source.size
         var at = 0L
-        while (packets.size < 2 && at + 27 <= source.size && at < MAX_OGG_HEADER_BYTES) {
+        while (packets.size < 2 && at + 27 <= size && at < MAX_OGG_HEADER_BYTES) {
             val page = source.read(at, 27)
-            if (!page.startsWith("OggS")) break
+            if (page.size != 27 || !page.startsWith("OggS")) break
             val segments = page[26].toInt() and 0xFF
             val table = source.read(at + 27, segments)
-            var dataAt = at + 27 + segments
+            if (table.size != segments) break
+            val payloadSize = table.sumOf { it.toInt() and 0xFF }
+            val payload = source.read(at + 27 + segments, payloadSize)
+            if (payload.size != payloadSize) break
+            var offset = 0
             for (lacing in table) {
                 val len = lacing.toInt() and 0xFF
-                current.write(source.read(dataAt, len))
-                dataAt += len
+                current.write(payload, offset, len)
+                offset += len
                 if (len < 255) {
                     packets += current.toByteArray()
                     current = java.io.ByteArrayOutputStream()
                     if (packets.size == 2) break
                 }
             }
-            at = at + 27 + segments + table.sumOf { it.toInt() and 0xFF }
+            at += 27 + segments + payloadSize
         }
         val comments = packets.getOrNull(1) ?: return emptyList()
         val body =

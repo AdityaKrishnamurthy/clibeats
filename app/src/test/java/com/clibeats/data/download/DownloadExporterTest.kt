@@ -29,17 +29,14 @@ class DownloadExporterTest {
     @Test
     fun `uniqueFileName appends numeric suffix on collision case-insensitively`() {
         val existing = setOf("track - artist.opus", "track - artist (2).lrc")
-        assertThat(DownloadExporter.uniqueFileName("Track - Artist", existing, withLyrics = true))
-            .isEqualTo("Track - Artist (3).opus")
-        assertThat(DownloadExporter.uniqueFileName("Track - Artist", existing, withLyrics = false))
+        assertThat(DownloadExporter.uniqueFileName("Track - Artist", existing))
             .isEqualTo("Track - Artist (2).opus")
     }
 
     @Test
-    fun `export MIME uses Android mapping with an explicit binary LRC override`() {
-        val lookup = mapOf("opus" to "audio/ogg", "lrc" to "text/plain")::get
+    fun `export MIME uses Android mapping with a binary fallback`() {
+        val lookup = mapOf("opus" to "audio/ogg")::get
         assertThat(DownloadExporter.exportMimeType("Title.OPUS", lookup)).isEqualTo("audio/ogg")
-        assertThat(DownloadExporter.exportMimeType("Title.lrc", lookup)).isEqualTo("application/octet-stream")
         assertThat(DownloadExporter.exportMimeType("Title.opus") { null }).isEqualTo("application/octet-stream")
     }
 
@@ -68,10 +65,10 @@ class DownloadExporterTest {
     }
 
     @Test
-    fun `synced lyrics produce matching plain lyrics and line timed LRC`() {
+    fun `synced lyrics produce matching plain lyrics and preserve word timing`() {
         val line = LyricLine(1_230, 1_800, "Café", listOf(LyricWord("Café", 1_230, 1_800)))
         assertThat(DownloadExporter.formatExportLyrics(Lyrics.Synced(listOf(line))))
-            .isEqualTo("Café" to "[00:01.23]Café")
+            .isEqualTo("Café" to "[00:01.23]<00:01.23>Café<00:01.80>")
         assertThat(DownloadExporter.formatExportLyrics(Lyrics.Plain("Café"))).isEqualTo("Café" to null)
     }
 }

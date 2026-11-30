@@ -22,6 +22,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -70,6 +72,8 @@ class OnlineLyricsRepository
                 .build()
         private val json = Json { ignoreUnknownKeys = true }
         private val memory = RecentMap<OnlineLyricsResult>(MEMORY_SIZE)
+        private val timingChecks = RecentMap<Long>(MEMORY_SIZE)
+        private val saveMutex = Mutex()
 
         /** Saved lyrics only (no network): what a downloaded song shows offline. */
         suspend fun cached(track: Track): Lyrics? =
@@ -83,8 +87,26 @@ class OnlineLyricsRepository
          * The song's lyrics: from memory, saved, or searched online. The search runs on its own, so leaving the
          * lyrics view (or a prefetch being cancelled) doesn't throw away a lookup that's half done.
          */
-        suspend fun lyricsFor(track: Track): OnlineLyricsResult {
-            memory.get(track.id)?.let { return it }
+        suspend fun lyricsFor(
+            track: Track,
+            preferSyllables: Boolean = false,
+        ): OnlineLyricsResult {
+            val remembered = memory.get(track.id)
+            val saved = if (remembered == null) readSaved(track.id) else null
+            val fallback = (remembered as? OnlineLyricsResult.Found)?.lyrics ?: saved?.first
+            val checkedRecently =
+                timingChecks.get(track.id)?.let { System.currentTimeMillis() - it < TIMING_RETRY_MS } == true
+            val needsTimingCheck = preferSyllables && !checkedRecently
+            if (fallback != null && (!needsTimingCheck || rank(fallback) >= NON_APPLE_SYLLABLE)) {
+                return OnlineLyricsResult.Found(fallback)
+            }
+            val missingAt = saved?.takeIf { it.first == null }?.second
+            val recentlyMissing =
+                remembered == OnlineLyricsResult.NotFound ||
+                    (missingAt != null && System.currentTimeMillis() - missingAt < NOT_FOUND_RETRY_MS)
+            if (!needsTimingCheck && recentlyMissing) {
+                return OnlineLyricsResult.NotFound
+            }
             val lookup =
                 inFlight.computeIfAbsent(track.id) {
                     lookupScope.async(start = CoroutineStart.LAZY) {
@@ -100,29 +122,24 @@ class OnlineLyricsRepository
         }
 
         private suspend fun lookUp(track: Track): OnlineLyricsResult {
-            memory.get(track.id)?.let { return it }
-            val saved = readSaved(track.id)
-            if (saved != null) {
-                val (lyrics, fetchedAt) = saved
-                if (lyrics != null) return OnlineLyricsResult.Found(lyrics).also { memory.put(track.id, it) }
-                // "Not found" is remembered for a few days, then searched again (sources add songs).
-                if (System.currentTimeMillis() - fetchedAt < NOT_FOUND_RETRY_MS) return OnlineLyricsResult.NotFound
-            }
             val searched = withContext(Dispatchers.IO) { search(queryFor(track)) }
-            // Offline, but an older version saved this song's lyrics in its own format: show those meanwhile.
+            val fallback = cached(track) ?: olderSaved(track.id)
+            val searchedRank = (searched as? OnlineLyricsResult.Found)?.lyrics?.let(::rank) ?: 0
             val result =
-                if (searched == OnlineLyricsResult.Unreachable) {
-                    olderSaved(track.id)?.let(OnlineLyricsResult::Found) ?: searched
+                if (fallback != null && searchedRank <= rank(fallback)) {
+                    OnlineLyricsResult.Found(fallback)
                 } else {
                     searched
                 }
-            if (result !== searched) return result
             when (result) {
                 is OnlineLyricsResult.Found -> save(track.id, result.lyrics)
-                OnlineLyricsResult.NotFound -> saveNotFound(track.id)
+                OnlineLyricsResult.NotFound -> {
+                    saveNotFound(track.id)
+                    memory.put(track.id, result)
+                }
                 OnlineLyricsResult.Unreachable -> Unit
             }
-            if (result != OnlineLyricsResult.Unreachable) memory.put(track.id, result)
+            if (searched != OnlineLyricsResult.Unreachable) timingChecks.put(track.id, System.currentTimeMillis())
             return result
         }
 
@@ -131,17 +148,21 @@ class OnlineLyricsRepository
             trackId: String,
             lyrics: Lyrics,
         ) {
-            memory.put(trackId, OnlineLyricsResult.Found(lyrics))
-            runCatching {
-                lyricsCacheDao.insert(
-                    LyricsCacheEntity(
-                        songId = trackId,
-                        syncedLrc = json.encodeToString(Lyrics.serializer(), lyrics),
-                        plainLyrics = null,
-                        fetchedAt = System.currentTimeMillis(),
-                    ),
-                )
-                lyricsCacheDao.trim(MAX_SAVED)
+            saveMutex.withLock {
+                val existing = (memory.get(trackId) as? OnlineLyricsResult.Found)?.lyrics ?: readSaved(trackId)?.first
+                if (existing != null && rank(existing) > rank(lyrics)) return@withLock
+                memory.put(trackId, OnlineLyricsResult.Found(lyrics))
+                runCatching {
+                    lyricsCacheDao.insert(
+                        LyricsCacheEntity(
+                            songId = trackId,
+                            syncedLrc = json.encodeToString(Lyrics.serializer(), lyrics),
+                            plainLyrics = null,
+                            fetchedAt = System.currentTimeMillis(),
+                        ),
+                    )
+                    lyricsCacheDao.trim(MAX_SAVED)
+                }
             }
         }
 
@@ -153,12 +174,13 @@ class OnlineLyricsRepository
         /** Forgets saved lyrics (downloaded songs keep theirs); they're looked up again when opened. */
         suspend fun clearSaved() {
             memory.clear()
+            timingChecks.clear()
             runCatching { lyricsCacheDao.clearNotDownloaded() }
         }
 
         /** Fetches and saves [track]'s lyrics now (when it's downloaded), so they're there offline. */
         suspend fun prefetch(track: Track) {
-            runCatching { lyricsFor(track) }
+            runCatching { lyricsFor(track, preferSyllables = true) }
         }
 
         /**
@@ -213,13 +235,13 @@ class OnlineLyricsRepository
             coroutineScope {
                 val answers = Channel<SourceAnswer>(Channel.UNLIMITED)
                 val sources: List<Pair<Int, suspend () -> Lyrics?>> =
-                    listOf(
-                        0 to { lyricsPlus(query) },
-                        1 to { betterLyrics(query) },
-                        2 to { lrclib(query) },
-                        YOUTUBE_PREFERENCE to { youTubeMusic(query) },
-                        4 to { lyricsOvh(query) },
-                    )
+                    LYRICS_PLUS_SERVERS.map { server -> 0 to suspend { lyricsPlus(query, server) } } +
+                        listOf(
+                            1 to { betterLyrics(query) },
+                            2 to { lrclib(query) },
+                            YOUTUBE_PREFERENCE to { youTubeMusic(query) },
+                            4 to { lyricsOvh(query) },
+                        )
                 val jobs =
                     sources.map { (preference, fetch) ->
                         async {
@@ -286,20 +308,19 @@ class OnlineLyricsRepository
             return ra > rb || (ra == rb && a.preference < b.preference)
         }
 
-        private suspend fun lyricsPlus(query: LyricsQuery): Lyrics? {
-            for (server in LYRICS_PLUS_SERVERS) {
-                val url =
-                    "$server/v2/lyrics/get".toHttpUrl().newBuilder()
-                        .addQueryParameter("title", query.title)
-                        .addQueryParameter("artist", query.artist)
-                        .apply {
-                            if (query.album.isNotBlank()) addQueryParameter("album", query.album)
-                            if (query.durationSec > 0) addQueryParameter("duration", query.durationSec.toString())
-                        }.build()
-                val body = get(url.toString()) ?: continue
-                parseLyricsPlus(body, query.artist)?.let { return it }
-            }
-            return null
+        private suspend fun lyricsPlus(
+            query: LyricsQuery,
+            server: String,
+        ): Lyrics? {
+            val url =
+                "$server/v2/lyrics/get".toHttpUrl().newBuilder()
+                    .addQueryParameter("title", query.title)
+                    .addQueryParameter("artist", query.artist)
+                    .apply {
+                        if (query.album.isNotBlank()) addQueryParameter("album", query.album)
+                        if (query.durationSec > 0) addQueryParameter("duration", query.durationSec.toString())
+                    }.build()
+            return get(url.toString())?.let { parseLyricsPlus(it, query.artist) }
         }
 
         private suspend fun betterLyrics(query: LyricsQuery): Lyrics? {
@@ -386,6 +407,7 @@ class OnlineLyricsRepository
             const val MAX_SAVED = 5_000
             const val NOT_FOUND_MARK = "[not found]"
             const val NOT_FOUND_RETRY_MS = 3L * 24 * 60 * 60 * 1000
+            const val TIMING_RETRY_MS = 15L * 60 * 1000
             const val USER_AGENT = "CLIBeats (Android music player; lyrics)"
             val LYRICS_PLUS_SERVERS = listOf("https://lyricsplus.prjktla.my.id", "https://lyricsplus.binimum.org")
         }
