@@ -22,4 +22,9 @@ class LocalMusicScannerFormatsTest {
         assertThat(LocalMusicScanner.isAudio("audio/mpeg", "track")).isTrue()
         assertThat(LocalMusicScanner.isAudio("image/jpeg", "cover.jpg")).isFalse()
     }
+
+    @Test
+    fun `lyric sidecars are skipped even when declared as audio`() {
+        assertThat(LocalMusicScanner.isAudio("audio/x-lrc", "song.LRC")).isFalse()
+    }
 }

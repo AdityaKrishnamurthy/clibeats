@@ -17,6 +17,7 @@ import com.clibeats.data.local.dao.PlaylistDao
 import com.clibeats.data.local.dao.SongDao
 import com.clibeats.data.local.entity.PlaylistEntity
 import com.clibeats.data.local.entity.SongEntity
+import com.clibeats.data.lyrics.LocalLyricsRepository
 import com.clibeats.domain.provider.ProviderId
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.UUID
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -59,10 +60,12 @@ class LocalMusicScanner
         @ApplicationContext private val context: Context,
         private val songDao: SongDao,
         private val playlistDao: PlaylistDao,
+        private val localLyrics: LocalLyricsRepository,
     ) {
         private val _status = MutableStateFlow<ScanStatus>(ScanStatus.Idle)
         val status: StateFlow<ScanStatus> = _status.asStateFlow()
         private val mutex = Mutex()
+        private val artworkCache = LocalArtworkCache(context)
 
         private data class AudioDoc(
             val documentId: String,
@@ -116,8 +119,8 @@ class LocalMusicScanner
                             }
                         val anyTreeFailed = results.any { (_, result) -> result is ListResult.Failed }
                         val existing = songDao.getLocalSongs().associateBy { it.id }
-                        // Never wipe a real library because a folder failed or came back empty
-                        // (unmounted SD card, revoked permission, empty response).
+                        // A successful empty listing means files were removed. A failed listing
+                        // (unmounted SD card or revoked permission) cannot establish that.
                         if (treeUris.isNotEmpty() && listings.isEmpty()) {
                             _status.value =
                                 ScanStatus.Failed(
@@ -130,11 +133,6 @@ class LocalMusicScanner
                             listings
                                 .flatMap { (tree, listing) -> listing.audio.map { tree to it } }
                                 .distinctBy { it.second.documentId }
-                        if (pairs.isEmpty() && existing.isNotEmpty()) {
-                            _status.value =
-                                ScanStatus.Failed("Scan found no songs. Your library was left unchanged.")
-                            return@withLock existing.size
-                        }
                         // Pass 1: publish discovered audio files immediately so the library updates at once.
                         val placeholders =
                             pairs.mapNotNull { (treeUri, doc) ->
@@ -161,7 +159,7 @@ class LocalMusicScanner
                                             !force &&
                                                 previous?.cachedAt == doc.lastModified &&
                                                 doc.lastModified != 0L &&
-                                                hasUsableArtwork(previous)
+                                                artworkCache.hasUsableArtwork(previous.artworkUrl)
                                         val entity =
                                             if (previous != null && unchanged) {
                                                 previous
@@ -176,18 +174,22 @@ class LocalMusicScanner
                                     }
                                 }.awaitAll()
                             }
-                        found.chunked(DB_CHUNK).forEach { songDao.upsertAll(it) }
+                        val changed = found.filter { it != existing[it.id] }
+                        changed.chunked(DB_CHUNK).forEach { batch ->
+                            songDao.upsertAll(batch)
+                            batch.forEach { song ->
+                                val oldArtwork = existing[song.id]?.artworkUrl
+                                if (oldArtwork != song.artworkUrl) artworkCache.delete(oldArtwork)
+                            }
+                        }
                         if (!anyTreeFailed) {
                             val foundIds = found.mapTo(HashSet()) { it.id }
                             // Also drops stale rows for playlist files the old scanner stored as tracks.
                             val toDelete = existing.keys.filterNot { it in foundIds }
-                            toDelete.forEach { id ->
-                                runCatching {
-                                    val file = artworkFileForId(id)
-                                    if (file.exists()) file.delete()
-                                }
+                            toDelete.chunked(DB_CHUNK).forEach { batch ->
+                                songDao.deleteByIds(batch)
+                                batch.forEach { id -> artworkCache.delete(existing[id]?.artworkUrl) }
                             }
-                            toDelete.chunked(DB_CHUNK).forEach { songDao.deleteByIds(it) }
                             // Every song now points at the new cover folder; drop the pre-2.3 copies.
                             runCatching { File(context.filesDir, ARTWORK_DIR).deleteRecursively() }
                         }
@@ -204,6 +206,7 @@ class LocalMusicScanner
                                 .filterNot { it in keepPlaylistIds }
                                 .forEach { playlistDao.deleteById(it) }
                         }
+                        localLyrics.onScanCompleted()
                         _status.value = ScanStatus.Done(found.size)
                         found.size
                     } catch (e: Exception) {
@@ -229,8 +232,16 @@ class LocalMusicScanner
             while (pending.isNotEmpty()) {
                 val (parentId, parentPath) = pending.removeLast()
                 val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
-                context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
+                val cursor =
+                    context.contentResolver.query(childrenUri, projection, null, null, null)
+                        ?: throw IOException("Could not list music folder")
+                cursor.use { c ->
+                    if (c.extras.getBoolean(DocumentsContract.EXTRA_LOADING)) {
+                        throw IOException("Folder is still loading")
+                    }
+                    var hasChildren = false
                     while (c.moveToNext()) {
+                        hasChildren = true
                         val docId = c.getString(COL_ID) ?: continue
                         val name = c.getString(COL_NAME).orEmpty()
                         val mime = c.getString(COL_MIME).orEmpty()
@@ -244,9 +255,23 @@ class LocalMusicScanner
                             isAudio(mime, name) -> result += AudioDoc(docId, name, modified, path)
                         }
                     }
+                    if (parentId == rootId && !hasChildren) verifyRootExists(treeUri, rootId)
                 }
             }
             return Listing(result, playlists)
+        }
+
+        private fun verifyRootExists(
+            treeUri: Uri,
+            rootId: String,
+        ) {
+            val root = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
+            val columns = arrayOf(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val exists =
+                context.contentResolver.query(root, columns, null, null, null)?.use { cursor ->
+                    cursor.moveToFirst() && cursor.getString(0) == DocumentsContract.Document.MIME_TYPE_DIR
+                }
+            if (exists != true) throw IOException("Music folder is unavailable")
         }
 
         /** Mirrors one folder's M3U/M3U8/PLS files as read-only `localpl:` playlists; returns their ids. */
@@ -327,9 +352,8 @@ class LocalMusicScanner
                     album = album?.takeIf { it.isNotBlank() } ?: webm?.album
                     if (picture == null) picture = webm?.coverArt
                 }
-                artworkPath = picture?.let { saveArtwork(id, it) }
-                // Cover removed from the file since the last scan: drop the old extracted copy.
-                if (picture == null) runCatching { artworkFileForId(id).delete() }
+                artworkPath =
+                    picture?.let { artworkCache.save(id, it) ?: throw IOException("Could not save local artwork") }
             } catch (e: Exception) {
                 // Unreadable: keep what we had (or filename fallbacks), and retry on the next scan.
                 return (previous ?: fallbackEntity(doc, id, uri)).copy(cachedAt = RETRY_NEXT_SCAN)
@@ -376,43 +400,9 @@ class LocalMusicScanner
             cachedAt = doc.lastModified,
         )
 
-        /**
-         * Covers extracted from local files. Not cacheDir: Android may clear it at any time, and an
-         * unchanged file is never re-read. Not filesDir: Auto Backup would upload every cover and can
-         * pass its 25 MB quota, which skips the whole backup. Covers can always be re-extracted.
-         */
-        private fun artworkDir(): File = File(context.noBackupFilesDir, ARTWORK_DIR)
-
-        /** True when the song has no cover, or its cover file is in [artworkDir] and still exists. */
-        private fun hasUsableArtwork(song: SongEntity): Boolean {
-            val file = song.artworkUrl?.let { url -> runCatching { Uri.parse(url).path }.getOrNull() }?.let(::File)
-            return when {
-                song.artworkUrl == null -> true
-                file == null -> false
-                else -> file.parentFile == artworkDir() && file.isFile
-            }
-        }
-
-        private fun artworkFileForId(id: String): File {
-            val dir = artworkDir().apply { mkdirs() }
-            val filename = UUID.nameUUIDFromBytes(id.toByteArray()).toString() + ".img"
-            return File(dir, filename)
-        }
-
-        private fun saveArtwork(
-            id: String,
-            bytes: ByteArray,
-        ): String? =
-            runCatching {
-                val file = artworkFileForId(id)
-                file.writeBytes(bytes)
-                Uri.fromFile(file).toString()
-            }.getOrNull()
-
         companion object {
             const val LOCAL = "local"
             const val LOCAL_PLAYLIST_PREFIX = "localpl:"
-            private const val ARTWORK_DIR = "local_artwork"
             private const val UNKNOWN_ARTIST = "Unknown Artist"
             private const val UNKNOWN_ALBUM = "Unknown Album"
             private const val PROGRESS_EVERY = 10
@@ -439,7 +429,7 @@ class LocalMusicScanner
                 name: String,
             ): Boolean {
                 val extension = name.substringAfterLast('.', "").lowercase()
-                val unplayable = extension in UNPLAYABLE_EXTENSIONS || mime.contains("aiff")
+                val unplayable = extension == "lrc" || extension in UNPLAYABLE_EXTENSIONS || mime.contains("aiff")
                 return !unplayable && (mime.startsWith("audio/") || extension in AUDIO_EXTENSIONS)
             }
         }
