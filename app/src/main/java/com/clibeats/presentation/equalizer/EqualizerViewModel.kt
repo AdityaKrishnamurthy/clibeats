@@ -26,6 +26,10 @@ class EqualizerViewModel
             gainDb: Float,
         ) = controller.setBand(index, gainDb)
 
+        fun previewGains(gainsDb: List<Float>) = controller.previewGains(gainsDb)
+
+        fun discardPreview() = controller.discardPreview()
+
         fun stepBand(
             index: Int,
             deltaDb: Float,

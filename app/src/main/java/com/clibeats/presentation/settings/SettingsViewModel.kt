@@ -229,8 +229,9 @@ class SettingsViewModel
                     )
                 },
                 appPreferences.widgetStyle,
-            ) { base, widgetStyle ->
-                base.copy(widgetStyle = widgetStyle)
+                appPreferences.widgetOpacityPercent,
+            ) { base, widgetStyle, opacity ->
+                base.copy(widgetStyle = widgetStyle, widgetOpacityPercent = opacity)
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000L),
@@ -298,6 +299,10 @@ class SettingsViewModel
             viewModelScope.launch {
                 appPreferences.setWidgetStyle(style)
             }
+        }
+
+        fun setWidgetOpacityPercent(opacity: Int) {
+            viewModelScope.launch { appPreferences.setWidgetOpacityPercent(opacity) }
         }
 
         fun exportPlaylists(target: Uri) {

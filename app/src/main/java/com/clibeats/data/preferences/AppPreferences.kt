@@ -96,6 +96,7 @@ class AppPreferences
             val EQ_GAINS_DB = stringPreferencesKey("eq_gains_db")
             val EQ_PREAMP_DB = floatPreferencesKey("eq_preamp_db")
             val WIDGET_STYLE = stringPreferencesKey("widget_style")
+            val WIDGET_OPACITY_PERCENT = intPreferencesKey("widget_opacity_percent")
         }
 
         /**
@@ -434,6 +435,13 @@ class AppPreferences
 
         suspend fun setWidgetStyle(style: com.clibeats.domain.model.WidgetStyle) {
             dataStore.edit { it[Keys.WIDGET_STYLE] = style.name }
+        }
+
+        val widgetOpacityPercent: Flow<Int?> =
+            dataStore.data.map { it[Keys.WIDGET_OPACITY_PERCENT]?.coerceIn(0, 100) }
+
+        suspend fun setWidgetOpacityPercent(opacity: Int) {
+            dataStore.edit { it[Keys.WIDGET_OPACITY_PERCENT] = opacity.coerceIn(0, 100) }
         }
 
         /** Settings → Equalizer: on/off, preset, per-band gains and pre-amp, restored with backups. */

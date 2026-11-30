@@ -23,12 +23,6 @@ private const val DARK_BASE = 0xFF0E0F12.toInt()
 private const val AMOLED_BASE = 0xFF040406.toInt()
 private const val LIGHT_BASE = 0xFFF4F4F0.toInt()
 
-// Real translucency lets the launcher wallpaper show through the glass.
-private const val FROSTED_DARK_ALPHA = 156
-private const val FROSTED_AMOLED_ALPHA = 204
-private const val FROSTED_LIGHT_ALPHA = 166
-private const val SOLID_OPAQUE_ALPHA = 255
-
 private const val ART_GLOW_ALPHA_DARK = 68
 private const val ART_GLOW_ALPHA_LIGHT = 44
 private const val WALLPAPER_TINT_ALPHA = 48
@@ -72,15 +66,20 @@ object WidgetBackdropRenderer {
         val out = Bitmap.createBitmap(WASH_WIDTH_PX, WASH_HEIGHT_PX, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val baseColor = baseColorFor(snapshot.themeMode)
+        val alpha = (255 * snapshot.backdropOpacityPercent / 100f).roundToInt()
 
-        if (snapshot.widgetStyle == WidgetStyle.SOLID_TUI) {
-            canvas.drawColor(withAlpha(baseColor, SOLID_OPAQUE_ALPHA))
-            return out
+        when (snapshot.widgetStyle) {
+            WidgetStyle.SOLID_TUI -> canvas.drawColor(withAlpha(baseColor, alpha))
+            WidgetStyle.TRANSLUCENT -> {
+                val tint = blendRgb(baseColor, snapshot.wallpaperPrimaryArgb ?: baseColor, WALLPAPER_TOP_MIX)
+                canvas.drawColor(withAlpha(tint, alpha))
+            }
+            WidgetStyle.FROSTED_GLASS -> {
+                drawGlassWash(canvas, baseColor, snapshot)
+                drawArtGlow(canvas, artwork, snapshot.accentArgb, snapshot.themeMode)
+                applyTriangularDither(out, alpha)
+            }
         }
-
-        drawGlassWash(canvas, baseColor, snapshot)
-        drawArtGlow(canvas, artwork, snapshot.accentArgb, snapshot.themeMode)
-        applyTriangularDither(out)
         return out
     }
 
@@ -138,7 +137,6 @@ private fun drawGlassWash(
     baseColor: Int,
     snapshot: WidgetStateSnapshot,
 ) {
-    val glassAlpha = frostedAlphaFor(snapshot.themeMode)
     val topTint = blendRgb(baseColor, snapshot.wallpaperPrimaryArgb ?: baseColor, WALLPAPER_TOP_MIX)
     val bottomTint = blendRgb(baseColor, snapshot.wallpaperSecondaryArgb ?: baseColor, WALLPAPER_BOTTOM_MIX)
     val paint =
@@ -149,8 +147,8 @@ private fun drawGlassWash(
                     0f,
                     WASH_WIDTH_PX.toFloat(),
                     WASH_HEIGHT_PX.toFloat(),
-                    withAlpha(topTint, glassAlpha),
-                    withAlpha(bottomTint, (glassAlpha + 16).coerceAtMost(240)),
+                    topTint,
+                    bottomTint,
                     Shader.TileMode.CLAMP,
                 )
         }
@@ -184,7 +182,10 @@ private fun drawArtGlow(
     canvas.drawRect(0f, 0f, WASH_WIDTH_PX.toFloat(), WASH_HEIGHT_PX.toFloat(), paint)
 }
 
-private fun applyTriangularDither(bitmap: Bitmap) {
+private fun applyTriangularDither(
+    bitmap: Bitmap,
+    alpha: Int,
+) {
     val width = bitmap.width
     val height = bitmap.height
     val pixels = IntArray(width * height)
@@ -193,8 +194,6 @@ private fun applyTriangularDither(bitmap: Bitmap) {
     var seed = 0x517CC1B7
     for (index in pixels.indices) {
         val pixel = pixels[index]
-        val alpha = (pixel ushr 24) and 0xFF
-        if (alpha == 0) continue
 
         seed = seed * 1664525 + 1013904223
         val first = (seed ushr 24) and 0xFF
@@ -249,11 +248,4 @@ private fun baseColorFor(themeMode: CliBeatsThemeMode): Int =
         CliBeatsThemeMode.DARK, CliBeatsThemeMode.SYSTEM -> DARK_BASE
         CliBeatsThemeMode.AMOLED -> AMOLED_BASE
         CliBeatsThemeMode.LIGHT -> LIGHT_BASE
-    }
-
-private fun frostedAlphaFor(themeMode: CliBeatsThemeMode): Int =
-    when (themeMode) {
-        CliBeatsThemeMode.DARK, CliBeatsThemeMode.SYSTEM -> FROSTED_DARK_ALPHA
-        CliBeatsThemeMode.AMOLED -> FROSTED_AMOLED_ALPHA
-        CliBeatsThemeMode.LIGHT -> FROSTED_LIGHT_ALPHA
     }

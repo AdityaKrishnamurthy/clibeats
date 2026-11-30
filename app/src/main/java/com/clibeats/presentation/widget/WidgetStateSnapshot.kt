@@ -29,6 +29,7 @@ data class WidgetStateSnapshot(
     val themeModeName: String = CliBeatsThemeMode.DARK.name,
     val accentArgb: Int = DEFAULT_ACCENT_ARGB,
     val widgetStyleName: String = WidgetStyle.FROSTED_GLASS.name,
+    val widgetOpacityPercent: Int? = null,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
 ) {
@@ -40,6 +41,9 @@ data class WidgetStateSnapshot(
 
     val widgetStyle: WidgetStyle
         get() = WidgetStyle.fromName(widgetStyleName)
+
+    val backdropOpacityPercent: Int
+        get() = (widgetOpacityPercent ?: widgetStyle.defaultOpacityPercent).coerceIn(0, 100)
 
     val progressFraction: Float
         get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
@@ -67,6 +71,7 @@ data class WidgetRenderKey(
     val themeModeName: String,
     val accentArgb: Int,
     val widgetStyleName: String,
+    val backdropOpacityPercent: Int,
     val progressBucket: Long,
     val durationMs: Long,
 )
@@ -78,6 +83,7 @@ data class WidgetVisualAssetKey(
     val themeModeName: String,
     val accentArgb: Int,
     val widgetStyleName: String,
+    val backdropOpacityPercent: Int,
     val isPlaying: Boolean,
     val wallpaperPrimaryArgb: Int?,
     val wallpaperSecondaryArgb: Int?,
@@ -99,6 +105,7 @@ fun WidgetStateSnapshot.toRenderKey(): WidgetRenderKey =
         themeModeName = themeModeName,
         accentArgb = accentArgb,
         widgetStyleName = widgetStyleName,
+        backdropOpacityPercent = backdropOpacityPercent,
         progressBucket = progressBucket,
         durationMs = durationMs,
     )
@@ -110,6 +117,7 @@ fun WidgetStateSnapshot.toVisualAssetKey(effectiveAccentArgb: Int): WidgetVisual
         themeModeName = themeModeName,
         accentArgb = effectiveAccentArgb,
         widgetStyleName = widgetStyleName,
+        backdropOpacityPercent = backdropOpacityPercent,
         isPlaying = isPlaying,
         wallpaperPrimaryArgb = wallpaperPrimaryArgb,
         wallpaperSecondaryArgb = wallpaperSecondaryArgb,
