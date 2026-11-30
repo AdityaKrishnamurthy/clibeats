@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,26 +40,37 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.clibeats.domain.model.Playlist
+import com.clibeats.presentation.component.ReorderableList
 import com.clibeats.presentation.component.isLocalFilePlaylist
 import com.clibeats.presentation.theme.CliBeatsAccent
 import com.clibeats.presentation.theme.CliBeatsBackground
@@ -130,8 +142,10 @@ internal fun PlaylistBrowser(
     onPlayPinned: (String) -> Unit = {},
     /** Owned by the screen, so the list is where you left it after opening a playlist and coming back. */
     gridState: LazyGridState = rememberLazyGridState(),
+    onPlaylistOrderChange: (List<Playlist>) -> Unit = {},
 ) {
     val (local, app) = state.playlists.partition { it.isLocalFilePlaylist() }
+    var showPlaylistOrder by remember { mutableStateOf(false) }
     val pinned =
         listOf(
             PlaylistEntry(
@@ -222,6 +236,7 @@ internal fun PlaylistBrowser(
                 "own_h",
                 "YOUR PLAYLISTS · ${own.size}",
                 actions = listOf("[ ↓ IMPORT ]" to onImportClick, "[ + NEW ]" to onCreateClick),
+                onReorder = if (app.size > 1) ({ showPlaylistOrder = true }) else null,
             )
             if (own.isEmpty()) {
                 item(key = "own_empty", span = fullSpan) {
@@ -244,6 +259,73 @@ internal fun PlaylistBrowser(
             entries(files, viewMode)
         }
     }
+    if (showPlaylistOrder) {
+        PlaylistOrderDialog(
+            playlists = app,
+            onDismiss = { showPlaylistOrder = false },
+            onSave = {
+                onPlaylistOrderChange(it)
+                showPlaylistOrder = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun PlaylistOrderDialog(
+    playlists: List<Playlist>,
+    onDismiss: () -> Unit,
+    onSave: (List<Playlist>) -> Unit,
+) {
+    var draft by remember { mutableStateOf(playlists) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Reorder playlists") },
+        text = {
+            ReorderableList(
+                items = draft,
+                itemId = Playlist::id,
+                onReorder = { _, _, reordered -> draft = reordered },
+                modifier = Modifier.height((draft.size.coerceAtMost(7) * 48).dp),
+            ) { playlist, index ->
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth().height(48.dp).semantics {
+                            customActions =
+                                listOfNotNull(
+                                    if (index > 0) {
+                                        CustomAccessibilityAction("Move up") {
+                                            draft = draft.toMutableList().apply { add(index - 1, removeAt(index)) }
+                                            true
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    if (index < draft.lastIndex) {
+                                        CustomAccessibilityAction("Move down") {
+                                            draft = draft.toMutableList().apply { add(index + 1, removeAt(index)) }
+                                            true
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                )
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = playlist.name,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    DragHandle()
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(draft) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 private val fullSpan: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
@@ -252,6 +334,7 @@ private fun LazyGridScope.header(
     key: String,
     title: String,
     actions: List<Pair<String, () -> Unit>> = emptyList(),
+    onReorder: (() -> Unit)? = null,
 ) {
     item(key = key, span = fullSpan) {
         Row(
@@ -264,6 +347,11 @@ private fun LazyGridScope.header(
                 color = CliBeatsAccent,
                 modifier = Modifier.weight(1f),
             )
+            if (onReorder != null) {
+                IconButton(onClick = onReorder) {
+                    Icon(Icons.Outlined.DragHandle, contentDescription = "Reorder playlists", tint = CliBeatsAccent)
+                }
+            }
             actions.forEach { (action, onAction) ->
                 Text(
                     text = action,

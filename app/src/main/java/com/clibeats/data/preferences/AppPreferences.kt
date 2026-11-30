@@ -55,6 +55,7 @@ class AppPreferences
             val THEME_PALETTE = stringPreferencesKey("theme_palette")
             val ACCENT_COLOR_NAME = stringPreferencesKey("accent_color_name")
             val PLAYLIST_VIEW = stringPreferencesKey("playlist_view")
+            val PLAYLIST_ORDER = stringPreferencesKey("playlist_order")
             val LIBRARY_GROUP_VIEW = stringPreferencesKey("library_group_view")
             val LYRICS_TRANSLATE = booleanPreferencesKey("lyrics_translate")
             val LIBRARY_ARTIST_SORT = stringPreferencesKey("library_artist_sort")
@@ -494,6 +495,9 @@ class AppPreferences
         /** Playlists overview layout (a PlaylistViewMode name); null = default. */
         val playlistView: Flow<String?> = dataStore.data.map { it[Keys.PLAYLIST_VIEW] }
 
+        val playlistOrder: Flow<List<String>> =
+            dataStore.data.map { it[Keys.PLAYLIST_ORDER]?.lines().orEmpty() }
+
         /** Home song list layout (a PlaylistViewMode name); null = default. */
         val homeView: Flow<String?> = dataStore.data.map { it[Keys.HOME_VIEW] }
 
@@ -572,6 +576,10 @@ class AppPreferences
 
         suspend fun setPlaylistView(name: String) {
             dataStore.edit { it[Keys.PLAYLIST_VIEW] = name }
+        }
+
+        suspend fun setPlaylistOrder(ids: List<String>) {
+            dataStore.edit { it[Keys.PLAYLIST_ORDER] = ids.joinToString("\n") }
         }
 
         /** Whether daily library backups are also mirrored to shared Download/CLIBeats/. */

@@ -88,7 +88,13 @@ class PlaylistViewModel
         val uiState: StateFlow<PlaylistUiState> =
             combine(
                 combine(
-                    playlistRepository.getAllPlaylistsAsFlow(),
+                    combine(
+                        playlistRepository.getAllPlaylistsAsFlow(),
+                        appPreferences?.playlistOrder ?: flowOf(emptyList()),
+                    ) { playlists, ids ->
+                        val positions = ids.withIndex().associate { (index, id) -> id to index }
+                        playlists.sortedBy { positions[it.id] ?: Int.MAX_VALUE }
+                    },
                     _selectedPlaylistId,
                     favorites,
                     mostPlayed,
@@ -146,6 +152,10 @@ class PlaylistViewModel
 
         fun setViewMode(mode: PlaylistViewMode) {
             viewModelScope.launch { appPreferences?.setPlaylistView(mode.name) }
+        }
+
+        fun setPlaylistOrder(playlists: List<Playlist>) {
+            viewModelScope.launch { appPreferences?.setPlaylistOrder(playlists.map { it.id }) }
         }
 
         fun createPlaylist(

@@ -6,10 +6,14 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
+import androidx.core.os.BundleCompat
 import com.clibeats.MainActivity
 import com.clibeats.R
 import com.clibeats.domain.model.WidgetStyle
@@ -35,7 +39,9 @@ private data class WidgetColors(
 private const val MINI_MAX_HEIGHT_DP = 80
 private const val COMPACT_MAX_HEIGHT_DP = 100
 private const val SMALL_MAX_WIDTH_DP = 180
-private const val LARGE_MIN_HEIGHT_DP = 160
+private const val LARGE_MIN_HEIGHT_DP = 184
+private const val SHORT_CARD_HEIGHT_DP = 132
+private const val MINI_ARTWORK_WIDTH_DP = 144
 private const val MEDIUM_WAVEFORM_HEIGHT_DP = 20
 private const val LARGE_WAVEFORM_HEIGHT_DP = 30
 private const val REQ_OPEN_APP = 4100
@@ -43,6 +49,8 @@ private const val REQ_PLAY_PAUSE = 4101
 private const val REQ_NEXT = 4102
 private const val REQ_PREV = 4103
 private const val REQ_LIKE = 4104
+private const val REQ_SEEK = 4105
+private const val REQ_OPEN_PLAYER = 4106
 
 private const val TEXT_PRIMARY_DARK = 0xFFF2F2F2.toInt()
 private const val TEXT_SECONDARY_DARK = 0xFFA8A8A8.toInt()
@@ -59,21 +67,37 @@ object CliBeatsWidgetRenderer {
     ): RemoteViews {
         // Build only the resolved size. Packing every bitmap variant into a RemoteViews(Map)
         // doubles/triples high-DPI waveform bytes and can exceed launcher Binder limits.
-        return buildForBucket(context, snapshot, assets, resolveBucket(options), options)
+        val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val minWidth = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250) ?: 250
+        val minHeight = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 120) ?: 120
+        val maxWidth = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minWidth) ?: minWidth
+        val maxHeight = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minHeight) ?: minHeight
+        val sizes =
+            options?.let {
+                BundleCompat.getParcelableArrayList(it, AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
+            }
+        val size =
+            if (landscape) {
+                sizes?.maxByOrNull { it.width } ?: SizeF(maxWidth.toFloat(), minHeight.toFloat())
+            } else {
+                sizes?.minByOrNull { it.width } ?: SizeF(minWidth.toFloat(), maxHeight.toFloat())
+            }
+        val width = size.width.roundToInt()
+        val height = size.height.roundToInt()
+        return buildForBucket(context, snapshot, assets, width, height)
     }
 
-    internal fun resolveBucket(options: Bundle?): WidgetSizeBucket {
-        if (options == null) return WidgetSizeBucket.MEDIUM_CARD
-        val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
-        val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 120)
-        return when {
-            minH < MINI_MAX_HEIGHT_DP && minW < SMALL_MAX_WIDTH_DP -> WidgetSizeBucket.MINI_PILL
-            minH < COMPACT_MAX_HEIGHT_DP && minW >= SMALL_MAX_WIDTH_DP -> WidgetSizeBucket.COMPACT_BAR
-            minW < SMALL_MAX_WIDTH_DP -> WidgetSizeBucket.SMALL_SQUARE
-            minH >= LARGE_MIN_HEIGHT_DP -> WidgetSizeBucket.LARGE_CARD
+    internal fun resolveBucket(
+        width: Int,
+        height: Int,
+    ): WidgetSizeBucket =
+        when {
+            height < MINI_MAX_HEIGHT_DP && width < SMALL_MAX_WIDTH_DP -> WidgetSizeBucket.MINI_PILL
+            height < COMPACT_MAX_HEIGHT_DP && width >= SMALL_MAX_WIDTH_DP -> WidgetSizeBucket.COMPACT_BAR
+            width < SMALL_MAX_WIDTH_DP -> WidgetSizeBucket.SMALL_SQUARE
+            height >= LARGE_MIN_HEIGHT_DP -> WidgetSizeBucket.LARGE_CARD
             else -> WidgetSizeBucket.MEDIUM_CARD
         }
-    }
 
     private fun colorsFor(snapshot: WidgetStateSnapshot): WidgetColors {
         val isLight = snapshot.themeMode == CliBeatsThemeMode.LIGHT
@@ -88,9 +112,10 @@ object CliBeatsWidgetRenderer {
         context: Context,
         snapshot: WidgetStateSnapshot,
         assets: WidgetVisualAssets,
-        bucket: WidgetSizeBucket,
-        options: Bundle?,
+        widthDp: Int,
+        heightDp: Int,
     ): RemoteViews {
+        val bucket = resolveBucket(widthDp, heightDp)
         val colors = colorsFor(snapshot)
         if (!snapshot.hasTrack) return buildIdle(context, snapshot, assets, colors)
 
@@ -111,6 +136,8 @@ object CliBeatsWidgetRenderer {
         } else {
             views.setImageViewResource(R.id.widget_artwork, R.drawable.ic_stat_clibeats)
         }
+        val showArtwork = bucket != WidgetSizeBucket.MINI_PILL || widthDp >= MINI_ARTWORK_WIDTH_DP
+        views.setViewVisibility(R.id.widget_artwork, if (showArtwork) View.VISIBLE else View.GONE)
 
         val prefix = if (snapshot.isPlaying) "▸ " else "‖ "
         views.setTextViewText(R.id.widget_title, "$prefix${snapshot.title}")
@@ -125,8 +152,8 @@ object CliBeatsWidgetRenderer {
         views.setTextViewText(R.id.widget_artist, subtitle)
         views.setTextColor(R.id.widget_artist, colors.secondaryText)
 
-        bindOptionalHeaders(views, snapshot, bucket, colors)
-        bindWaveform(context, views, snapshot, bucket, options)
+        bindOptionalHeaders(views, snapshot, bucket, colors, heightDp)
+        bindWaveform(context, views, snapshot, bucket, widthDp)
         bindControls(context, views, snapshot, bucket, colors)
         views.setOnClickPendingIntent(R.id.widget_root, WidgetActions.openApp(context, openPlayer = true))
         return views
@@ -160,6 +187,7 @@ object CliBeatsWidgetRenderer {
     ) {
         val isFrosted = snapshot.widgetStyle == WidgetStyle.FROSTED_GLASS
         views.setViewVisibility(R.id.widget_grain, if (isFrosted) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_rim, if (isFrosted) View.VISIBLE else View.GONE)
         views.setImageViewResource(
             R.id.widget_rim,
             if (snapshot.themeMode == CliBeatsThemeMode.LIGHT) {
@@ -177,18 +205,22 @@ object CliBeatsWidgetRenderer {
         snapshot: WidgetStateSnapshot,
         bucket: WidgetSizeBucket,
         colors: WidgetColors,
+        heightDp: Int,
     ) {
+        val shortCard = bucket == WidgetSizeBucket.MEDIUM_CARD && heightDp < SHORT_CARD_HEIGHT_DP
         val showsHeader =
             bucket == WidgetSizeBucket.MEDIUM_CARD ||
                 bucket == WidgetSizeBucket.LARGE_CARD ||
                 bucket == WidgetSizeBucket.SMALL_SQUARE
         if (showsHeader) {
+            views.setViewVisibility(R.id.widget_prompt, if (shortCard) View.GONE else View.VISIBLE)
             val prompt = if (snapshot.isPlaying) "> now_playing" else "> paused"
             views.setTextViewText(R.id.widget_prompt, prompt)
             views.setTextColor(R.id.widget_prompt, colors.secondaryText)
         }
         val showsTrackDetails = bucket == WidgetSizeBucket.MEDIUM_CARD || bucket == WidgetSizeBucket.LARGE_CARD
         if (showsTrackDetails) {
+            views.setViewVisibility(R.id.widget_output_badge, if (shortCard) View.GONE else View.VISIBLE)
             views.setTextViewText(R.id.widget_output_badge, "[ ${snapshot.outputLabel} ]")
             views.setTextColor(R.id.widget_output_badge, colors.secondaryText)
 
@@ -196,7 +228,7 @@ object CliBeatsWidgetRenderer {
                 listOf(snapshot.sourceLabel, snapshot.codecLabel)
                     .filter { it.isNotBlank() }
                     .joinToString(" · ")
-            if (metaLine.isNotBlank()) {
+            if (!shortCard && metaLine.isNotBlank()) {
                 views.setViewVisibility(R.id.widget_meta, View.VISIBLE)
                 views.setTextViewText(R.id.widget_meta, "[$metaLine]")
                 views.setTextColor(R.id.widget_meta, colors.accentText)
@@ -218,7 +250,7 @@ object CliBeatsWidgetRenderer {
         views: RemoteViews,
         snapshot: WidgetStateSnapshot,
         bucket: WidgetSizeBucket,
-        options: Bundle?,
+        widthDp: Int,
     ) {
         if (bucket != WidgetSizeBucket.MEDIUM_CARD && bucket != WidgetSizeBucket.LARGE_CARD) return
         if (snapshot.trackId.isNullOrBlank() || snapshot.durationMs <= 0L) {
@@ -227,15 +259,12 @@ object CliBeatsWidgetRenderer {
         }
 
         val isLarge = bucket == WidgetSizeBucket.LARGE_CARD
-        val widthPx = WidgetWaveformRenderer.contentWidthPx(context, options)
+        val density = context.resources.displayMetrics.density
+        val waveformWidthDp = WidgetWaveformRenderer.contentWidthDp(widthDp)
+        val widthPx = (waveformWidthDp * density).roundToInt()
         val heightDp = if (isLarge) LARGE_WAVEFORM_HEIGHT_DP else MEDIUM_WAVEFORM_HEIGHT_DP
-        val heightPx = (heightDp * context.resources.displayMetrics.density).roundToInt()
-        val barCount =
-            if (isLarge) {
-                WidgetWaveformRenderer.largeBarCount(widthPx)
-            } else {
-                WidgetWaveformRenderer.mediumBarCount(widthPx)
-            }
+        val heightPx = (heightDp * density).roundToInt()
+        val barCount = WidgetWaveformRenderer.barCount(waveformWidthDp, isLarge)
         val waveformBitmap = WidgetWaveformRenderer.render(snapshot, widthPx, heightPx, barCount)
         val secondaryText = colorsFor(snapshot).secondaryText
 
@@ -245,6 +274,27 @@ object CliBeatsWidgetRenderer {
         views.setTextColor(R.id.widget_time_elapsed, secondaryText)
         views.setTextViewText(R.id.widget_time_total, formatTime(snapshot.durationMs))
         views.setTextColor(R.id.widget_time_total, secondaryText)
+        bindSeekTargets(context, views, snapshot, waveformWidthDp)
+    }
+
+    private fun bindSeekTargets(
+        context: Context,
+        views: RemoteViews,
+        snapshot: WidgetStateSnapshot,
+        widthDp: Int,
+    ) {
+        val id = snapshot.trackId ?: return
+        views.removeAllViews(R.id.widget_waveform_seek_targets)
+        for (percent in widgetSeekTargets(widthDp)) {
+            val time = formatTime(snapshot.durationMs * percent / 100)
+            val target = RemoteViews(context.packageName, R.layout.widget_waveform_seek_target)
+            target.setContentDescription(
+                R.id.widget_waveform_seek_target,
+                context.getString(R.string.widget_seek_to, time),
+            )
+            target.setOnClickPendingIntent(R.id.widget_waveform_seek_target, WidgetActions.seek(context, id, percent))
+            views.addView(R.id.widget_waveform_seek_targets, target)
+        }
     }
 
     private fun bindControls(
@@ -286,6 +336,11 @@ object CliBeatsWidgetRenderer {
     }
 }
 
+internal fun widgetSeekTargets(widthDp: Int): List<Int> {
+    val count = (widthDp / 32).coerceIn(3, 8)
+    return List(count) { segment -> (segment * 95.0 / (count - 1)).roundToInt() }
+}
+
 private fun bindTransport(
     context: Context,
     views: RemoteViews,
@@ -318,6 +373,25 @@ private fun bindLike(
 }
 
 private object WidgetActions {
+    fun seek(
+        context: Context,
+        trackId: String,
+        percent: Int,
+    ): PendingIntent {
+        val intent =
+            Intent(context, CliBeatsWidgetProvider::class.java).apply {
+                action = CliBeatsWidgetProvider.ACTION_SEEK
+                data =
+                    Uri.Builder()
+                        .scheme("clibeats")
+                        .authority("widget-seek")
+                        .appendPath(trackId)
+                        .appendPath(percent.toString())
+                        .build()
+            }
+        return PendingIntent.getBroadcast(context, REQ_SEEK, intent, PendingIntent.FLAG_IMMUTABLE)
+    }
+
     fun service(
         context: Context,
         action: String,
@@ -338,6 +412,6 @@ private object WidgetActions {
                 putExtra(MainActivity.EXTRA_OPEN_NOW_PLAYING, openPlayer)
             }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        return PendingIntent.getActivity(context, REQ_OPEN_APP, intent, flags)
+        return PendingIntent.getActivity(context, if (openPlayer) REQ_OPEN_PLAYER else REQ_OPEN_APP, intent, flags)
     }
 }

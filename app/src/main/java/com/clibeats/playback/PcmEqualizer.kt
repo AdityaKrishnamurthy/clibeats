@@ -1,0 +1,165 @@
+@file:Suppress("MagicNumber", "TooManyFunctions")
+
+package com.clibeats.playback
+
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.util.UnstableApi
+import com.clibeats.domain.model.EQUALIZER_BANDS_HZ
+import com.clibeats.domain.model.EqualizerState
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/** Applies the app's EQ to decoded PCM before AudioTrack and system effects. */
+@OptIn(UnstableApi::class)
+@Singleton
+class PcmEqualizer
+    @Inject
+    constructor() : BaseAudioProcessor() {
+        @Volatile private var requested = EqualizerState()
+        private var applied = EqualizerState()
+        private var current: Curve? = null
+        private var previous: Curve? = null
+        private var fadeFrames = 0
+        private var fadeLength = 1
+        private var limiter = 1.0
+        private var release = 0.0
+        private var frame = DoubleArray(0)
+
+        fun update(state: EqualizerState) {
+            requested = state
+        }
+
+        override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat =
+            if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) inputAudioFormat else AudioFormat.NOT_SET
+
+        override fun onFlush() {
+            applied = requested
+            current = buildCurve(applied)
+            previous = null
+            fadeFrames = 0
+            fadeLength = (inputAudioFormat.sampleRate / 50).coerceAtLeast(1)
+            release = exp(-1.0 / (inputAudioFormat.sampleRate * 0.060))
+            limiter = 1.0
+            frame = DoubleArray(inputAudioFormat.channelCount.coerceAtLeast(0))
+        }
+
+        override fun queueInput(inputBuffer: ByteBuffer) {
+            // Media3 drains the pipeline with the shared empty buffer, which is also this processor's output
+            // buffer until real audio arrives: copying it into itself throws and fails playback.
+            if (!inputBuffer.hasRemaining()) return
+            val next = requested
+            if (next != applied && fadeFrames == 0) {
+                applied = next
+                previous = current
+                current = buildCurve(next)
+                if (previous != null || current != null) fadeFrames = fadeLength
+            }
+            val output = replaceOutputBuffer(inputBuffer.remaining()).order(ByteOrder.LITTLE_ENDIAN)
+            if (current == null && fadeFrames == 0) {
+                output.put(inputBuffer)
+            } else {
+                inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
+                while (inputBuffer.hasRemaining()) processFrame(inputBuffer, output)
+            }
+            output.flip()
+        }
+
+        private fun processFrame(
+            input: ByteBuffer,
+            output: ByteBuffer,
+        ) {
+            val oldMix = fadeFrames.toDouble() / fadeLength
+            var peak = 0.0
+            for (channel in frame.indices) {
+                val dry = input.short.toDouble()
+                val wet = current?.sample(dry, channel) ?: dry
+                val sample =
+                    if (fadeFrames == 0) {
+                        wet
+                    } else {
+                        val old = previous?.sample(dry, channel) ?: dry
+                        wet + (old - wet) * oldMix
+                    }
+                frame[channel] = sample
+                peak = maxOf(peak, abs(sample))
+            }
+            // Limit all channels together to preserve their balance when boosts would exceed PCM range.
+            limiter = minOf(1 - (1 - limiter) * release, Short.MAX_VALUE / maxOf(peak, 1.0))
+            for (sample in frame) output.putShort((sample * limiter).roundToInt().toShort())
+            if (fadeFrames > 0 && --fadeFrames == 0) {
+                previous = null
+                if (current == null) limiter = 1.0
+            }
+        }
+
+        private fun buildCurve(state: EqualizerState): Curve? {
+            if (!state.enabled || inputAudioFormat == AudioFormat.NOT_SET) return null
+            val sampleRate = inputAudioFormat.sampleRate
+            val filters =
+                EQUALIZER_BANDS_HZ.mapIndexedNotNull { index, hz ->
+                    val gain = state.gainsDb.getOrNull(index)?.takeIf(Float::isFinite) ?: 0f
+                    if (gain == 0f || hz >= sampleRate / 2.0) {
+                        null
+                    } else {
+                        PeakFilter(hz, gain, sampleRate, inputAudioFormat.channelCount)
+                    }
+                }.toTypedArray()
+            val preamp = state.preampDb.takeIf(Float::isFinite) ?: 0f
+            return if (filters.isEmpty() && preamp == 0f) null else Curve(filters, 10.0.pow(preamp / 20.0))
+        }
+    }
+
+private class Curve(
+    private val filters: Array<PeakFilter>,
+    private val preamp: Double,
+) {
+    fun sample(
+        input: Double,
+        channel: Int,
+    ): Double {
+        var output = input * preamp
+        for (filter in filters) output = filter.sample(output, channel)
+        return output
+    }
+}
+
+/** Peaking biquad from the Audio EQ Cookbook, with separate sample history for each channel. */
+private class PeakFilter(
+    hz: Int,
+    gainDb: Float,
+    sampleRate: Int,
+    channels: Int,
+) {
+    private val omega = 2 * PI * hz / sampleRate
+    private val amplitude = 10.0.pow(gainDb / 40.0)
+    private val alpha = sin(omega) / (2 * 1.41421356237)
+    private val a0 = 1 + alpha / amplitude
+    private val b0 = (1 + alpha * amplitude) / a0
+    private val b1 = -2 * cos(omega) / a0
+    private val b2 = (1 - alpha * amplitude) / a0
+    private val a2 = (1 - alpha / amplitude) / a0
+    private val z1 = DoubleArray(channels)
+    private val z2 = DoubleArray(channels)
+
+    fun sample(
+        input: Double,
+        channel: Int,
+    ): Double {
+        val output = b0 * input + z1[channel]
+        z1[channel] = b1 * (input - output) + z2[channel]
+        z2[channel] = b2 * input - a2 * output
+        return output
+    }
+}

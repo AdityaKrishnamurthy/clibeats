@@ -12,12 +12,14 @@ data class AudioExportMetadata(
     val lyrics: String? = null,
     val coverArt: ByteArray? = null,
     val coverMimeType: String? = null,
+    val unsyncedLyrics: String? = null,
 ) {
     fun hasAnyTag(): Boolean =
         title.isNotBlank() ||
             artist.isNotBlank() ||
             !album.isNullOrBlank() ||
             !lyrics.isNullOrBlank() ||
+            !unsyncedLyrics.isNullOrBlank() ||
             (coverArt != null && coverArt.isNotEmpty())
 
     companion object {

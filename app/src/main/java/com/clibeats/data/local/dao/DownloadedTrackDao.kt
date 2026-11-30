@@ -48,6 +48,20 @@ interface DownloadedTrackDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: DownloadedTrackEntity)
 
+    @Query(
+        """
+        UPDATE downloaded_tracks SET file_path = :newPath, size_bytes = :sizeBytes, mime_type = :mimeType
+        WHERE song_id = :songId AND file_path = :oldPath
+        """,
+    )
+    suspend fun replaceFile(
+        songId: String,
+        oldPath: String,
+        newPath: String,
+        sizeBytes: Long,
+        mimeType: String,
+    ): Int
+
     @Query("DELETE FROM downloaded_tracks WHERE song_id = :songId")
     suspend fun deleteById(songId: String)
 

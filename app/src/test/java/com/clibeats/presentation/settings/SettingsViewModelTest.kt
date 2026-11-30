@@ -21,6 +21,9 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -135,16 +138,18 @@ class SettingsViewModelTest {
     fun `exportDownloads copies and reports the count and folder`() =
         runTest(testDispatcher) {
             val target = org.mockito.kotlin.mock<android.net.Uri>()
-            whenever(downloadManager.exportDownloadsToFolder(target, null)).thenReturn(
+            whenever(downloadManager.exportDownloadsToFolder(eq(target), isNull(), any())).thenReturn(
                 com.clibeats.data.download.ExportResult(
                     exportedCount = 3,
-                    failedCount = 0,
+                    failedCount = 1,
                     folderLabel = "Music/Export",
+                    redownloadedCount = 2,
                 ),
             )
             viewModel.exportDownloads(target)
             testDispatcher.scheduler.advanceUntilIdle()
-            assertThat(viewModel.moveMessage.value).isEqualTo("Exported 3 songs to Music/Export")
+            assertThat(viewModel.moveMessage.value)
+                .isEqualTo("Exported 3 songs to Music/Export. 2 re-downloaded in Opus. 1 failed")
             assertThat(viewModel.movingFromCache.value).isFalse()
             // Exporting never deletes the downloads.
             verify(downloadManager, org.mockito.kotlin.never()).deleteDownload(org.mockito.kotlin.any())

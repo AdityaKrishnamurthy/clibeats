@@ -20,6 +20,7 @@ import com.clibeats.presentation.theme.Accent
 import com.clibeats.presentation.theme.AccentColor
 import com.clibeats.presentation.theme.CliBeatsThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -101,12 +102,19 @@ class SettingsViewModel
             viewModelScope.launch {
                 _movingFromCache.value = true
                 _moveMessage.value = null
-                val result =
-                    runCatching {
-                        manager.exportDownloadsToFolder(treeUri, songId?.let(::setOf))
-                    }.getOrNull()
-                _movingFromCache.value = false
-                _moveMessage.value = formatExportResult(result)
+                try {
+                    val result =
+                        manager.exportDownloadsToFolder(treeUri, songId?.let(::setOf)) { progress ->
+                            _moveMessage.value = progress
+                        }
+                    _moveMessage.value = formatExportResult(result)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    _moveMessage.value = "Export failed"
+                } finally {
+                    _movingFromCache.value = false
+                }
             }
         }
 
@@ -114,11 +122,13 @@ class SettingsViewModel
             when {
                 result == null -> "Export failed"
                 result.exportedCount == 0 && result.failedCount == 0 -> "No downloaded songs to export"
-                result.failedCount > 0 ->
-                    "Exported ${result.exportedCount} to ${result.folderLabel}; ${result.failedCount} failed"
                 else ->
-                    "Exported ${result.exportedCount} ${if (result.exportedCount == 1) "song" else "songs"} " +
-                        "to ${result.folderLabel}"
+                    buildString {
+                        val songs = if (result.exportedCount == 1) "song" else "songs"
+                        append("Exported ${result.exportedCount} $songs to ${result.folderLabel}")
+                        if (result.redownloadedCount > 0) append(". ${result.redownloadedCount} re-downloaded in Opus")
+                        if (result.failedCount > 0) append(". ${result.failedCount} failed")
+                    }
             }
 
         val artworkCacheMb: StateFlow<Int> =

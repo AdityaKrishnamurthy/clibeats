@@ -371,7 +371,7 @@ class PlaylistExchangeManager
             const val FAVORITES_NAME = "♥ Favorites"
             private const val LOCAL_FILE_PREFIX = "localpl:"
             private const val MAX_FILE_CHARS = 8 * 1024 * 1024
-            private const val MAX_HISTORY = 20_000
+            private const val MAX_HISTORY = 5_000
 
             /** Plays read from a file: the kept ones plus one per older song. */
             private const val MAX_HISTORY_READ = 60_000

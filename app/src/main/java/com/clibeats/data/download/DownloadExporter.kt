@@ -16,15 +16,19 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.webkit.MimeTypeMap
 import coil.ImageLoader
 import com.clibeats.data.lyrics.LrcFormatter
 import com.clibeats.data.lyrics.online.OnlineLyricsRepository
 import com.clibeats.data.lyrics.online.OnlineLyricsResult
+import com.clibeats.domain.model.Lyrics
 import com.clibeats.domain.model.Track
 import com.clibeats.util.ARTWORK_FULL_PX
 import com.clibeats.util.ARTWORK_THUMB_PX
+import com.clibeats.util.DiagnosticLogger
 import com.clibeats.util.artworkUrlFor
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -42,18 +46,10 @@ data class ExportResult(
     val exportedCount: Int,
     val failedCount: Int,
     val folderLabel: String,
+    val redownloadedCount: Int = 0,
 )
 
-data class ExportSpec(
-    val extension: String,
-    val mimeType: String,
-)
-
-/**
- * Exports downloaded songs to a folder the user picked, as normal music files with the title, artist, album, cover
- * and lyrics inside (and an `.lrc` beside each). The audio is never re-encoded: Opus becomes a standard `.opus`
- * file with the same packets, AAC stays `.m4a`. Exporting copies: the songs stay downloaded in the app.
- */
+/** Copies downloaded songs to a folder as tagged Ogg Opus files, with LRC sidecars for synced lyrics. */
 @Singleton
 class DownloadExporter
     @Inject
@@ -67,144 +63,116 @@ class DownloadExporter
     ) {
         suspend fun exportDownloads(
             treeUri: Uri,
-            songIds: Set<String>? = null,
+            songIds: Set<String>?,
+            onProgress: (String?) -> Unit,
+            redownload: suspend (ExportableDownload) -> ExportableDownload?,
         ): ExportResult =
             withContext(Dispatchers.IO) {
-                val items = store.exportableDownloads(songIds)
-                if (items.isEmpty()) return@withContext ExportResult(0, 0, labelFor(treeUri))
+                val items = store.exportableDownloads(songIds).filter { it.providerId != "local" }
+                val sources = items.associateWith { OpusExport.sourceFormat(it.file) }
+                val upgradeCount = sources.values.count { it == null }
                 val parentDocUri = parentDocumentUri(treeUri)
                 val existingNames = listChildNames(parentDocUri).toMutableSet()
                 var exported = 0
-                var failed = 0
-                for (item in items) {
+                var redownloaded = 0
+                var attempted = 0
+                for ((original, format) in sources) {
                     coroutineContext.ensureActive()
-                    val prepared = prepareExportFile(item)
-                    if (prepared == null) {
-                        failed++
-                        continue
-                    }
-                    val (file, spec) = prepared
-                    try {
-                        val baseName = sanitizeBaseName(item.title, item.artist)
-                        val targetName = uniqueFileName(baseName, spec.extension, existingNames)
-                        if (writeExport(item, file, spec, parentDocUri, targetName)) {
-                            existingNames.add(targetName.lowercase())
-                            exported++
+                    val item =
+                        if (format == null) {
+                            attempted++
+                            onProgress("Re-downloading $attempted of $upgradeCount in Opus…")
+                            val replacement = redownload(original)
+                            onProgress(null)
+                            if (replacement == null) continue
+                            redownloaded++
+                            replacement
                         } else {
-                            failed++
+                            original
                         }
-                    } finally {
-                        file.delete()
-                    }
+                    if (exportSong(item, parentDocUri, existingNames)) exported++
                 }
-                ExportResult(exportedCount = exported, failedCount = failed, folderLabel = labelFor(treeUri))
+                ExportResult(exported, items.size - exported, labelFor(treeUri), redownloaded)
             }
 
-        /**
-         * A temporary copy of the download, ready to export: Opus WebM turned into `.opus`, fragmented MP4 made
-         * standard, and the tags written in. Null when it can't be read.
-         */
-        private suspend fun prepareExportFile(item: ExportableDownload): Pair<File, ExportSpec>? {
-            var spec = resolveExportSpec(item.file, item.mimeType)
-            val temp = File(context.cacheDir, "export_dl_${System.nanoTime()}.${spec.extension}")
+        @Suppress("ThrowsCount")
+        private suspend fun exportSong(
+            item: ExportableDownload,
+            parentDocUri: Uri,
+            existingNames: MutableSet<String>,
+        ): Boolean {
+            var temp: File? = null
             return try {
-                when (spec.extension) {
-                    "opus" -> {
-                        val bytes = item.file.readBytes()
-                        val ogg = if (isWebm(bytes)) WebmOpusRemuxer.remux(bytes) else bytes
-                        if (ogg != null) {
-                            temp.writeBytes(ogg)
-                        } else {
-                            // Not a WebM this can rewrap: export the original WebM (still the same Opus audio).
-                            item.file.copyTo(temp, overwrite = true)
-                            spec = ExportSpec(extension = "webm", mimeType = "audio/webm")
-                        }
-                    }
-                    "m4a" -> {
-                        item.file.copyTo(temp, overwrite = true)
-                        // Fragmented DASH MP4s (sidx/moof/mdat) break MP4 tag offsets; remux first.
-                        val remuxed = File(context.cacheDir, "remux_${System.nanoTime()}.m4a")
-                        if (Mp4FastStartRemuxer.remuxToStandardM4a(temp, remuxed)) {
-                            remuxed.copyTo(temp, overwrite = true)
-                        }
-                        remuxed.delete()
-                    }
-                    else -> item.file.copyTo(temp, overwrite = true)
-                }
-                compileMetadata(temp, item.toTrack())
-                temp to spec
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                temp.delete()
+                val opus = OpusExport.toOgg(item.file.readBytes()) ?: throw IOException("Could not remux Opus")
+                val (metadata, lrc) = buildExportMetadata(item.toTrack())
+                val tagged =
+                    AudioTagWriter.writeBytes(opus, "export.opus", metadata)
+                        ?: throw IOException("Could not write OpusTags")
+                temp = File.createTempFile("export_", ".opus", context.cacheDir)
+                temp.writeBytes(tagged)
+                coroutineContext.ensureActive()
+                val baseName = sanitizeBaseName(metadata.title, metadata.artist)
+                val targetName = uniqueFileName(baseName, existingNames, withLyrics = lrc != null)
+                writeExport(temp, lrc, parentDocUri, targetName, existingNames)
+                true
+            } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                temp.delete()
-                null
+            } catch (e: Exception) {
+                DiagnosticLogger.logError("DownloadExporter", "EXPORT_FAILED", "${item.songId}: ${e.message}")
+                false
+            } finally {
+                temp?.delete()
             }
         }
 
-        private fun ExportableDownload.toTrack(): Track =
-            Track(
-                id = songId,
-                title = title,
-                artist = artist,
-                album = album,
-                durationMs = durationMs,
-                artworkUrl = artworkUrl,
-                streamUrl = null,
-                providerId = providerId,
-            )
-
-        /** Writes [file] into the folder, then an `.lrc` beside it so players that prefer sidecars get lyrics too. */
-        private suspend fun writeExport(
-            item: ExportableDownload,
+        private fun writeExport(
             file: File,
-            spec: ExportSpec,
+            lrc: String?,
             parentDocUri: Uri,
             targetName: String,
-        ): Boolean {
-            val ok = copyFileToTree(file, parentDocUri, spec.mimeType, targetName)
-            if (ok) {
-                val lrcText = resolveLyricsText(item.toTrack())
-                if (!lrcText.isNullOrBlank()) {
-                    val lrcName = targetName.substringBeforeLast('.') + ".lrc"
-                    val lrcFile = File(context.cacheDir, "export_${System.nanoTime()}.lrc")
-                    try {
-                        lrcFile.writeText(lrcText, Charsets.UTF_8)
-                        copyFileToTree(lrcFile, parentDocUri, "text/plain", lrcName)
-                    } finally {
-                        lrcFile.delete()
-                    }
-                }
-            }
-            return ok
-        }
-
-        private suspend fun compileMetadata(
-            targetFile: File,
-            track: Track,
+            existingNames: MutableSet<String>,
         ) {
-            Mp4FastStartRemuxer.remuxIfFragmented(targetFile)
-            val meta = buildExportMetadata(track)
-            AudioTagWriter.write(targetFile, meta)
+            val audioUri = copyFileToTree(file, parentDocUri, targetName)
+            val lrcName = targetName.substringBeforeLast('.') + ".lrc"
+            if (lrc != null) {
+                try {
+                    val sidecar = File.createTempFile("export_", ".lrc", context.cacheDir)
+                    try {
+                        sidecar.writeText(lrc, Charsets.UTF_8)
+                        copyFileToTree(sidecar, parentDocUri, lrcName)
+                    } finally {
+                        sidecar.delete()
+                    }
+                } catch (e: Exception) {
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, audioUri) }
+                    throw e
+                }
+                existingNames.add(lrcName.lowercase())
+            }
+            existingNames.add(targetName.lowercase())
+            scanExportedDocument(parentDocUri, targetName, "audio/ogg")
         }
 
-        private suspend fun buildExportMetadata(track: Track): AudioExportMetadata {
-            val lrcText = resolveLyricsText(track)
+        private suspend fun buildExportMetadata(track: Track): Pair<AudioExportMetadata, String?> {
+            val (title, artist) = cleanCredits(track.title, track.artist)
+            val album = AudioExportMetadata.normalizeAlbum(track.album, title)
+            val (lyrics, lrc) = formatExportLyrics(resolveLyrics(track))
             val coverBytes = resolveCoverBytes(track.artworkUrl)
-            val album = AudioExportMetadata.normalizeAlbum(track.album, track.title)
-            val albumArtist = AudioExportMetadata.primaryAlbumArtist(track.artist)
-            return AudioExportMetadata(
-                title = track.title,
-                artist = track.artist,
-                album = album,
-                albumArtist = albumArtist,
-                lyrics = lrcText,
-                coverArt = coverBytes,
-                coverMimeType = coverBytes?.let { AudioTagWriter.sniffImageMime(it, null) },
-            )
+            val metadata =
+                AudioExportMetadata(
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    albumArtist = AudioTagWriter.cleanValue(artist.substringBefore(',')),
+                    lyrics = lrc ?: lyrics,
+                    coverArt = coverBytes,
+                    coverMimeType = coverBytes?.let { "image/jpeg" },
+                    unsyncedLyrics = lyrics,
+                )
+            return metadata to lrc
         }
 
-        private suspend fun resolveLyricsText(track: Track): String? {
+        private suspend fun resolveLyrics(track: Track): Lyrics? {
             val repo = onlineLyrics?.get() ?: return null
             val cached = runCatching { repo.cached(track) }.getOrNull()
             val lyrics =
@@ -215,7 +183,7 @@ class DownloadExporter
                 } else {
                     null
                 }
-            return lyrics?.let { LrcFormatter.format(it, track.title, track.artist, track.album) }
+            return lyrics
         }
 
         @OptIn(coil.annotation.ExperimentalCoilApi::class)
@@ -260,33 +228,40 @@ class DownloadExporter
         }
 
         private fun normalizeCoverBytes(rawBytes: ByteArray): ByteArray? =
-            DownloadCovers.transcodeToBaselineJpeg(rawBytes)
-                ?: rawBytes.takeUnless { AudioTagWriter.isWebp(it) }
+            DownloadCovers.transcodeToBaselineJpeg(rawBytes, maxBytes = MAX_COVER_BYTES)
 
+        @Suppress("ThrowsCount")
         private fun copyFileToTree(
             sourceFile: File,
             parentDocUri: Uri,
-            mimeType: String,
             displayName: String,
-        ): Boolean {
+        ): Uri {
             val resolver = context.contentResolver
+            val mimeType = exportMimeType(displayName, MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
             val expectedBytes = sourceFile.length()
-            if (expectedBytes <= 0L) return false
-            val createdUri =
-                runCatching {
-                    DocumentsContract.createDocument(resolver, parentDocUri, mimeType, displayName)
-                }.getOrNull() ?: return false
-            return try {
-                val out =
-                    resolver.openOutputStream(createdUri, "w")
-                        ?: throw IOException("Cannot open output stream for $createdUri")
+            var uri =
+                DocumentsContract.createDocument(resolver, parentDocUri, mimeType, displayName)
+                    ?: throw IOException("Cannot create $displayName")
+            try {
+                if (documentName(uri) != displayName) {
+                    uri = DocumentsContract.renameDocument(resolver, uri, displayName)
+                        ?: throw IOException("Cannot rename document to $displayName")
+                    if (documentName(uri) != displayName) throw IOException("Provider changed the name $displayName")
+                }
+                val out = resolver.openOutputStream(uri, "w") ?: throw IOException("Cannot open $displayName")
                 val written = streamFileToOutput(sourceFile, out)
-                if (written != expectedBytes) throw IOException("Byte count mismatch: $written != $expectedBytes")
-                scanExportedDocument(parentDocUri, displayName, mimeType)
-                true
-            } catch (_: Exception) {
-                runCatching { DocumentsContract.deleteDocument(resolver, createdUri) }
-                false
+                if (written != expectedBytes) throw IOException("Exported byte count mismatch for $displayName")
+                return uri
+            } catch (e: Exception) {
+                runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+                throw e
+            }
+        }
+
+        private fun documentName(uri: Uri): String? {
+            val projection = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            return context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
             }
         }
 
@@ -358,7 +333,7 @@ class DownloadExporter
 
         companion object {
             private const val BUFFER_SIZE = 64 * 1024
-            private const val SNIFF_BYTES = 12
+            private const val MAX_COVER_BYTES = 300_000
             private const val MAX_BASE_NAME = 120
             private const val LYRICS_FETCH_TIMEOUT_MS = 4_000L
             private const val COVER_FETCH_TIMEOUT_MS = 3_000L
@@ -387,53 +362,77 @@ class DownloadExporter
 
             internal fun uniqueFileName(
                 baseName: String,
-                extension: String,
                 existingNamesLowercase: Set<String>,
+                withLyrics: Boolean,
             ): String {
-                val ext = extension.lowercase().trimStart('.')
-                val primary = "$baseName.$ext"
-                if (primary.lowercase() !in existingNamesLowercase) return primary
+                var candidate = baseName
                 var suffix = 2
-                while (true) {
-                    val candidate = "$baseName ($suffix).$ext"
-                    if (candidate.lowercase() !in existingNamesLowercase) return candidate
+                while (
+                    "$candidate.opus".lowercase() in existingNamesLowercase ||
+                    (withLyrics && "$candidate.lrc".lowercase() in existingNamesLowercase)
+                ) {
+                    candidate = "$baseName ($suffix)"
                     suffix++
                 }
+                return "$candidate.opus"
             }
 
-            internal fun resolveExportSpec(
-                file: File,
-                storedMimeType: String?,
-                fallbackFormat: DownloadFormat? = null,
-            ): ExportSpec {
-                val resolved =
-                    fallbackFormat
-                        ?: storedMimeType?.takeIf { it.isNotBlank() }?.let { DownloadFormat.from(it, file.name) }
-                        ?: sniffOrFromFile(file)
-                // YouTube's Opus comes in WebM; it's exported as a standard Ogg Opus `.opus` (same audio packets),
-                // the format music players, tag readers and Android's media scanner all know.
-                return if (resolved.extension == "webm") {
-                    ExportSpec(extension = "opus", mimeType = "audio/ogg")
-                } else {
-                    ExportSpec(extension = resolved.extension, mimeType = resolved.mimeType)
+            internal fun exportMimeType(
+                name: String,
+                lookup: (String) -> String?,
+            ): String =
+                name.substringAfterLast('.', "").lowercase()
+                    .takeUnless { it == "lrc" }?.let(lookup) ?: "application/octet-stream"
+
+            private const val NOISE_LABELS =
+                "official (?:music )?video|official audio|lyric video|" +
+                    "lyrics|visualizer|audio"
+            private val TITLE_NOISE =
+                Regex(
+                    """\s*(?:\((?:$NOISE_LABELS)\)|\[(?:$NOISE_LABELS)\])\s*$""",
+                    RegexOption.IGNORE_CASE,
+                )
+            private val TOPIC_SUFFIX = Regex("""\s+-\s+Topic$""", RegexOption.IGNORE_CASE)
+            private val ARTIST_SEPARATOR =
+                Regex("""\s*[,;]\s*|\s+(?:&|×|feat\.?|ft\.?|featuring)\s+""", RegexOption.IGNORE_CASE)
+
+            internal fun cleanCredits(
+                title: String,
+                artist: String,
+            ): Pair<String, String> {
+                var cleanTitle = title.trim()
+                while (TITLE_NOISE.containsMatchIn(cleanTitle)) cleanTitle = cleanTitle.replace(TITLE_NOISE, "")
+                val cleanArtist =
+                    artist.split(ARTIST_SEPARATOR).map { it.trim().replace(TOPIC_SUFFIX, "").trim() }
+                        .filter(String::isNotEmpty).joinToString(", ")
+                return cleanTitle.trim().ifEmpty { title.trim() } to cleanArtist
+            }
+
+            internal fun formatExportLyrics(lyrics: Lyrics?): Pair<String?, String?> =
+                when (lyrics) {
+                    is Lyrics.Synced -> {
+                        val plain = lyrics.lines.joinToString("\n") { it.text }.trim().takeIf(String::isNotEmpty)
+                        val lrc =
+                            plain?.let {
+                                val lines = lyrics.lines.map { it.copy(words = emptyList()) }
+                                LrcFormatter.format(lyrics.copy(lines = lines))
+                            }
+                        plain to lrc
+                    }
+                    is Lyrics.Plain -> lyrics.text.trim().takeIf(String::isNotEmpty) to null
+                    null -> null to null
                 }
-            }
-
-            private fun sniffOrFromFile(file: File): DownloadFormat {
-                val sniffed =
-                    runCatching {
-                        FileInputStream(file).use { input ->
-                            val head = ByteArray(SNIFF_BYTES)
-                            val read = input.read(head)
-                            if (read > 0) DownloadFormat.sniff(head, read) else null
-                        }
-                    }.getOrNull()
-                return sniffed ?: DownloadFormat.from(null, file.name)
-            }
-
-            private fun isWebm(bytes: ByteArray): Boolean =
-                bytes.size >= WEBM_MAGIC.size && WEBM_MAGIC.indices.all { bytes[it] == WEBM_MAGIC[it] }
-
-            private val WEBM_MAGIC = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte())
         }
     }
+
+internal fun ExportableDownload.toTrack(): Track =
+    Track(
+        id = songId,
+        title = title,
+        artist = artist,
+        album = album,
+        durationMs = durationMs,
+        artworkUrl = artworkUrl,
+        streamUrl = null,
+        providerId = providerId,
+    )

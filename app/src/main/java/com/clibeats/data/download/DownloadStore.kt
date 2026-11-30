@@ -139,6 +139,34 @@ class DownloadStore
             }
         }
 
+        suspend fun replaceForExport(
+            item: ExportableDownload,
+            staged: File,
+            format: DownloadFormat,
+        ): ExportableDownload? {
+            val replacement = File(downloadsDir, "${staged.nameWithoutExtension}.${format.extension}")
+            if (!staged.renameTo(replacement)) return null
+            var saved = false
+            return try {
+                saved =
+                    downloadedTrackDao.replaceFile(
+                        item.songId,
+                        item.file.absolutePath,
+                        replacement.absolutePath,
+                        replacement.length(),
+                        format.mimeType,
+                    ) == 1
+                if (saved) {
+                    item.file.delete()
+                    item.copy(file = replacement, mimeType = format.mimeType)
+                } else {
+                    null
+                }
+            } finally {
+                if (!saved) replacement.delete()
+            }
+        }
+
         suspend fun exportableDownloads(songIds: Set<String>? = null): List<ExportableDownload> =
             withContext(Dispatchers.IO) {
                 downloadedTrackDao.getAll().mapNotNull { entity ->

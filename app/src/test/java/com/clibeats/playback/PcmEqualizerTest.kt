@@ -1,0 +1,104 @@
+package com.clibeats.playback
+
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.util.UnstableApi
+import com.clibeats.domain.model.EQUALIZER_BANDS_HZ
+import com.clibeats.domain.model.EqualizerState
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+@OptIn(UnstableApi::class)
+class PcmEqualizerTest {
+    @Test
+    fun disabledAndFlatBothPreservePcm() {
+        val input = tone(62)
+        val processor = processor(EqualizerState())
+        assertArrayEquals(input, processor.render(input))
+        processor.update(EqualizerState(enabled = true))
+        assertArrayEquals(input, processor.render(input))
+    }
+
+    @Test
+    fun changesFrequencyResponseDuringPlaybackAndKeepsChannelsIndependent() {
+        val processor = processor(EqualizerState())
+        val bass = tone(62)
+        val upper = tone(4_000)
+        val stereo = ShortArray(bass.size * 2) { if (it % 2 == 0) bass[it / 2] else upper[it / 2] }
+        assertArrayEquals(stereo, processor.render(stereo))
+        val eq = EqualizerState(enabled = true).withBandGain(EQUALIZER_BANDS_HZ.indexOf(62), 12f)
+        processor.update(eq)
+        val boosted = processor.render(stereo)
+        assertEquals(3.98, rmsRatio(boosted, stereo, 0), 0.03)
+        assertEquals(1.0, rmsRatio(boosted, stereo, 1), 0.01)
+
+        processor.update(eq.copy(enabled = false))
+        val bypassed = processor.render(stereo)
+        assertArrayEquals(stereo.takeLast(SAMPLE_RATE).toShortArray(), bypassed.takeLast(SAMPLE_RATE).toShortArray())
+    }
+
+    @Test
+    fun drainingWithTheSharedEmptyBufferBeforeAnyAudioDoesNotThrow() {
+        // Media3's pipeline calls queueInput(EMPTY_BUFFER) on getOutput(); this used to fail every song.
+        val processor = processor(EqualizerState())
+        processor.queueInput(androidx.media3.common.audio.AudioProcessor.EMPTY_BUFFER)
+        assertEquals(0, processor.getOutput().remaining())
+        val input = tone(62)
+        assertArrayEquals(input, processor.render(input))
+    }
+
+    @Test
+    fun appliesPreampAndLimitsHotSignalsWithoutWrapping() {
+        val input = ShortArray(SAMPLE_RATE * 2) { if (it % 2 == 0) 30_000 else -15_000 }
+        val result = processor(EqualizerState(enabled = true, preampDb = 12f)).render(input)
+        assertEquals(32_767, result.last { it > 0 }.toInt())
+        assertEquals(-16_383.5, result.last().toDouble(), 0.5)
+    }
+
+    private fun processor(state: EqualizerState): PcmEqualizer =
+        PcmEqualizer().apply {
+            update(state)
+            configure(AudioFormat(SAMPLE_RATE, 2, C.ENCODING_PCM_16BIT))
+            flush()
+        }
+
+    private fun PcmEqualizer.render(samples: ShortArray): ShortArray {
+        val input = ByteBuffer.allocateDirect(samples.size * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        samples.forEach { input.putShort(it) }
+        input.flip()
+        queueInput(input)
+        val result = getOutput().order(ByteOrder.LITTLE_ENDIAN)
+        return ShortArray(result.remaining() / Short.SIZE_BYTES) { result.short }
+    }
+
+    private fun tone(hz: Int): ShortArray {
+        return ShortArray(SAMPLE_RATE) { (1_000 * sin(2 * PI * hz * it / SAMPLE_RATE)).roundToInt().toShort() }
+    }
+
+    private fun rmsRatio(
+        processed: ShortArray,
+        original: ShortArray,
+        channel: Int,
+    ): Double {
+        val indices = (SAMPLE_RATE + channel until original.size step 2)
+
+        fun power(samples: ShortArray): Double =
+            indices.sumOf {
+                val sample = samples[it].toDouble()
+                sample * sample
+            }
+        return sqrt(power(processed) / power(original))
+    }
+
+    companion object {
+        private const val SAMPLE_RATE = 48_000
+    }
+}

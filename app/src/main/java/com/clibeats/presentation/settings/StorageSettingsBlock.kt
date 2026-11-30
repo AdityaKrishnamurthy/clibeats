@@ -161,15 +161,14 @@ internal fun DownloadsSettingsBlock(
             Text(
                 text =
                     "Saved for offline in the best quality YouTube Music has, with their covers and lyrics. " +
-                        "Export copies them to any folder (they stay downloaded here), with the artist, album, " +
-                        "cover and lyrics inside each file.",
+                        "Export copies them to a folder and keeps them downloaded here.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 text =
-                    "Format: the original audio, untouched \u00b7 Opus as .opus, AAC as .m4a, " +
-                        "FLAC as .flac, MP3 as .mp3",
+                    "Opus (.opus) with title, artist, album, cover and lyrics inside, " +
+                        "plus an .lrc file for synced lyrics.",
                 style = MaterialTheme.typography.labelSmall,
                 color = accent,
             )

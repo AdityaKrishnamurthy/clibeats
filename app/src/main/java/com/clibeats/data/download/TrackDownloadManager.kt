@@ -323,7 +323,21 @@ class TrackDownloadManager
         suspend fun exportDownloadsToFolder(
             treeUri: android.net.Uri,
             songIds: Set<String>? = null,
-        ): ExportResult? = exporter?.exportDownloads(treeUri, songIds)
+            onProgress: (String?) -> Unit = {},
+        ): ExportResult? = exporter?.exportDownloads(treeUri, songIds, onProgress, ::redownloadForExport)
+
+        private suspend fun redownloadForExport(item: ExportableDownload): ExportableDownload? =
+            downloadSlots.withPermit {
+                OpusExport.redownload(item, context.cacheDir, fetcher, store)?.also { replacement ->
+                    _downloads.update { downloads ->
+                        if ((downloads[item.songId] as? DownloadStatus.Completed)?.file == item.file) {
+                            downloads + (item.songId to DownloadStatus.Completed(replacement.file))
+                        } else {
+                            downloads
+                        }
+                    }
+                }
+            }
 
         suspend fun deleteDownload(trackId: String) {
             withContext(Dispatchers.IO + NonCancellable) {
