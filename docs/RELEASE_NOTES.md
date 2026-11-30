@@ -1,3 +1,34 @@
+# CLIBeats v2.10.6 — Release Notes
+
+**Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.6.apk` (verify with `SHA256SUMS.txt`)
+
+A cleaner Now Playing screen, lyrics inside exported files, a more responsive equalizer, and a translucent widget style.
+
+## Now Playing
+- **Cleaner layout:** "Playing from YouTube Music" (or Downloads / Local files) and the playlist sit above the cover and fold away in lyrics mode. Below the cover: just the title, artist and a small quality pill.
+- **Quality pill:** `OPUS · 160K` for streams, `LOSSLESS · FLAC` for 16-bit lossless files, `HI-RES · FLAC` for 24-bit and above. Tap it for the file's details: title, artist, album, duration, source, format, bitrate, sample rate, bit depth and path.
+- **Device switcher** moved next to the volume slider and EQ.
+- The song title uses the phone's own font again.
+
+## Lyrics & downloads
+- **Syllable-synced lyrics first:** downloads and exports use word-by-word lyrics when available, line-synced otherwise.
+- **Lyrics live inside the `.opus` file:** no more separate `.lrc` files, and local songs read their lyrics from the embedded tag.
+
+## Local music
+- **Rescan is accurate and quick:** edited tags are picked up, and songs deleted from the folder disappear from the Library (even when the folder is now empty). Unchanged songs and covers are skipped.
+
+## Equalizer
+- **Changes apply while you drag**, and bass and treble boosts now reach the frequencies between sliders, so +9 dB is clearly audible.
+
+## Widgets & settings
+- **New Translucent style** next to Frosted (default) and Solid TUI, with a **background opacity** slider.
+- **Settings → Themes** opens collapsed with the theme first; the widget style sits below.
+
+## Home
+- Recently played no longer shows the song length on the right.
+
+---
+
 # CLIBeats v2.10.5 — Release Notes
 
 **Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.5.apk` (verify with `SHA256SUMS.txt`)
