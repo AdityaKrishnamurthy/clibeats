@@ -67,7 +67,7 @@ import com.clibeats.presentation.theme.LocalAccentColor
 fun SongTableRow(
     trackTitle: String,
     artist: String,
-    duration: String,
+    duration: String?,
     index: Int? = null,
     isNowPlaying: Boolean = false,
     isDownloaded: Boolean = false,
@@ -252,12 +252,14 @@ fun SongTableRow(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 // ── Duration (end-aligned, tabular) ───────────────────────────
-                Text(
-                    text = status ?: duration,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (status != null) accent else CliBeatsTextSecondary,
-                    modifier = Modifier.padding(end = if (actions == null) 16.dp else 8.dp),
-                )
+                (status ?: duration)?.let { trailingLabel ->
+                    Text(
+                        text = trailingLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (status != null) accent else CliBeatsTextSecondary,
+                        modifier = Modifier.padding(end = if (actions == null) 16.dp else 8.dp),
+                    )
+                }
 
                 actions?.let {
                     Box(modifier = Modifier.padding(end = 8.dp)) {
@@ -277,7 +279,10 @@ fun SongTableRow(
 
 @Suppress("FunctionNaming")
 @Composable
-fun SongTableHeader(modifier: Modifier = Modifier) {
+fun SongTableHeader(
+    modifier: Modifier = Modifier,
+    showDuration: Boolean = true,
+) {
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -299,12 +304,14 @@ fun SongTableHeader(modifier: Modifier = Modifier) {
                 color = CliBeatsTextSecondary,
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                text = "TIME",
-                style = MaterialTheme.typography.labelSmall,
-                color = CliBeatsTextSecondary,
-                modifier = Modifier.padding(end = 16.dp),
-            )
+            if (showDuration) {
+                Text(
+                    text = "TIME",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CliBeatsTextSecondary,
+                    modifier = Modifier.padding(end = 16.dp),
+                )
+            }
         }
         HorizontalDivider(thickness = 1.dp, color = CliBeatsDivider)
     }

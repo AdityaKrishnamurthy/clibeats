@@ -131,8 +131,7 @@ internal fun LyricsPanel(
                 LyricsState.None ->
                     LyricsMessage(
                         if (isLocalSong) {
-                            "No lyrics in this file.\n\nLyrics are read from the song's LYRICS tag or a .lrc file " +
-                                "with the same name next to it."
+                            "No embedded lyrics in this file."
                         } else {
                             "No lyrics found for this song."
                         },

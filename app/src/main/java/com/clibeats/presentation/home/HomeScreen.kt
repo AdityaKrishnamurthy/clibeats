@@ -61,7 +61,6 @@ import com.clibeats.presentation.component.TrackArtwork
 import com.clibeats.presentation.component.TuiBlock
 import com.clibeats.presentation.playlist.PlaylistViewMode
 import com.clibeats.presentation.playlist.ViewModeBar
-import com.clibeats.presentation.search.formatDuration
 import com.clibeats.presentation.theme.CliBeatsAccent
 import com.clibeats.presentation.theme.CliBeatsDivider
 import com.clibeats.presentation.theme.CliBeatsSurface
@@ -297,7 +296,7 @@ fun HomeScreen(
                 actionEnabled = !busy,
                 actionDescription = "Refresh trending",
             )
-            if (!viewMode.isGrid) SongTableHeader()
+            if (!viewMode.isGrid) SongTableHeader(showDuration = false)
         }
 
         // 4. Track List Content
@@ -460,7 +459,7 @@ private fun LazyListScope.homeTracks(
             SongTableRow(
                 trackTitle = track.title,
                 artist = track.artist,
-                duration = formatDuration(track.durationMs),
+                duration = null,
                 artworkContent = {
                     TrackArtwork(artworkUrl = track.artworkUrl, size = if (large) DETAILS_ART_DP else LIST_ART_DP)
                 },

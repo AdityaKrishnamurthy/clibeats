@@ -90,9 +90,12 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -224,6 +227,7 @@ fun NowPlayingScreen(
         }
     var showSleepDialog by remember { mutableStateOf(false) }
     var showPlaylistDialog by remember { mutableStateOf(false) }
+    var showFileInfo by remember { mutableStateOf(false) }
 
     // ── Lyrics: 0 = the big cover, 1 = lyrics (the cover shrinks into a row above the controls) ──
     // The finger moves this value directly; the snap animation runs only after letting go, so the two never
@@ -370,6 +374,37 @@ fun NowPlayingScreen(
                             .size(width = 36.dp, height = 4.dp)
                             .background(CliBeatsBorderInactive, RoundedCornerShape(2.dp)),
                     )
+                    // Where it's playing from, on top of the cover: the source, then the playlist or album.
+                    // Folds away while lyrics are open.
+                    val headerT = lyricsProgress.coerceIn(0f, 1f)
+                    Column(
+                        modifier =
+                            Modifier
+                                .heightIn(max = lerpDp(HEADER_SOURCE_HEIGHT, 0.dp, headerT))
+                                .clipToBounds()
+                                .graphicsLayer { alpha = (1f - headerT * 2f).coerceIn(0f, 1f) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        playingFromSource(state)?.let { source ->
+                            Text(
+                                text = "PLAYING FROM ${source.uppercase()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CliBeatsTextSecondary,
+                                maxLines = 1,
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                            playingFromLabel(state)?.let { from ->
+                                Text(
+                                    text = from,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = fromColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // The queue opens from the button under the controls; no header line, so the cover sits higher.
@@ -436,8 +471,6 @@ fun NowPlayingScreen(
                                         scaleY = scale
                                         translationY = size.height * ART_SINK * p
                                     }.clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .border(1.dp, CliBeatsBorderInactive, RoundedCornerShape(8.dp))
                                     .then(swipe)
                                     .then(closeAction)
                                     .semantics { contentDescription = artworkDescription },
@@ -490,20 +523,15 @@ fun NowPlayingScreen(
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            playingFromLabel(state)?.let { from ->
-                                Text(
-                                    text = "PLAYING FROM ${from.uppercase()}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = fromColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(bottom = 4.dp),
-                                )
-                            }
                             Text(
                                 text = track?.title ?: "Nothing playing",
-                                style = MaterialTheme.typography.headlineSmall,
+                                style =
+                                    MaterialTheme.typography.headlineSmall.copy(
+                                        fontFamily = FontFamily.Default,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 24.sp,
+                                        lineHeight = 32.sp,
+                                    ),
                                 color = CliBeatsTextPrimary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -518,18 +546,19 @@ fun NowPlayingScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = qualityLine(state),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = statsColor,
-                                textAlign = TextAlign.Center,
-                            )
-                            if (audioOutput != null) {
-                                val activity = LocalContext.current
-                                AudioOutputChip(
-                                    output = audioOutput,
-                                    onClick = { viewModel.openOutputSwitcher(activity) },
+                            qualityPill(state)?.let { pill ->
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = pill,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = statsColor,
+                                    maxLines = 1,
+                                    modifier =
+                                        Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .border(1.dp, statsColor.copy(alpha = 0.5f), RoundedCornerShape(50))
+                                            .clickable(onClickLabel = "Show file info") { showFileInfo = true }
+                                            .padding(horizontal = 10.dp, vertical = 3.dp),
                                 )
                             }
                         }
@@ -600,6 +629,10 @@ fun NowPlayingScreen(
                                 .clickable(onClickLabel = "Open equalizer", onClick = onOpenEqualizer)
                                 .padding(vertical = 8.dp, horizontal = 4.dp),
                     )
+                    if (audioOutput != null) {
+                        val activity = LocalContext.current
+                        AudioOutputChip(output = audioOutput, onClick = { viewModel.openOutputSwitcher(activity) })
+                    }
                 }
 
                 // ── Bottom actions: sleep timer · queue · add to playlist · favourite ──
@@ -684,6 +717,29 @@ fun NowPlayingScreen(
             )
         }
 
+        if (showFileInfo && track != null) {
+            AlertDialog(
+                onDismissRequest = { showFileInfo = false },
+                modifier = Modifier.border(1.dp, CliBeatsAccent),
+                title = { Text("> file --info") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        fileInfoRows(state).forEach { (label, value) ->
+                            Column {
+                                Text(
+                                    text = label.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CliBeatsAccent,
+                                )
+                                Text(value, style = MaterialTheme.typography.bodyMedium, color = CliBeatsTextPrimary)
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showFileInfo = false }) { Text("Close") } },
+            )
+        }
+
         if (showPlaylistDialog && track != null) {
             // Shared, themed dialog (same as long-press elsewhere), with inline "+ New playlist".
             AddToPlaylistDialog(track = track, onDismiss = { showPlaylistDialog = false })
@@ -718,12 +774,7 @@ private fun CompactNowPlaying(
         Spacer(Modifier.height(10.dp))
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                modifier =
-                    Modifier
-                        .size(COMPACT_ART_DP.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(1.dp, CliBeatsBorderInactive, RoundedCornerShape(6.dp)),
+                modifier = Modifier.size(COMPACT_ART_DP.dp).clip(RoundedCornerShape(6.dp)),
             ) {
                 if (thumbUrl != null) {
                     AsyncImage(
@@ -941,58 +992,25 @@ private fun AudioOutputChip(
     Row(
         modifier =
             Modifier
-                .padding(top = 2.dp)
+                .padding(start = 4.dp)
                 .clickable(onClickLabel = "Change audio output", onClick = onClick)
                 .padding(horizontal = 8.dp, vertical = 6.dp)
                 .semantics(mergeDescendants = true) { contentDescription = "Playing on ${output.name}" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = "[ ", style = MaterialTheme.typography.labelSmall, color = CliBeatsTextSecondary)
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = CliBeatsTextSecondary,
+            tint = CliBeatsAccent,
             modifier = Modifier.size(OUTPUT_ICON_DP.dp),
-        )
-        Text(
-            text = " ${output.name.uppercase()} ]",
-            style = MaterialTheme.typography.labelSmall,
-            color = CliBeatsTextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-private const val OUTPUT_ICON_DP = 14
+private const val OUTPUT_ICON_DP = 20
 
 /**
- * e.g. `[LOCAL] FLAC · 1076 kbps · 44.1 kHz · 24-bit`, `[ONLINE · YouTube Music] OPUS · 160 kbps · 48 kHz`, or
- * `[DOWNLOADED · YouTube Music] …` when the song plays from its offline download.
- */
-internal fun qualityLine(state: PlaybackState): String {
-    val providerId = state.currentTrack?.providerId ?: return ""
-    val source =
-        when {
-            providerId == "local" -> "[LOCAL]"
-            state.fromDownload -> "[DOWNLOADED · ${providerLabel(providerId)}]"
-            else -> "[ONLINE · ${providerLabel(providerId)}]"
-        }
-    val parts =
-        listOfNotNull(
-            state.codec,
-            state.bitrateKbps?.takeIf { it > 0 }?.let { "$it kbps" },
-            state.sampleRateHz?.let {
-                    hz ->
-                if (hz % 1000 == 0) "${hz / 1000} kHz" else String.format(java.util.Locale.US, "%.1f kHz", hz / 1000f)
-            },
-            state.bitDepth?.let { "$it-bit" },
-        )
-    return if (parts.isEmpty()) source else "$source ${parts.joinToString(" · ")}"
-}
-
-/**
- * The same, short enough for the small row above the controls while lyrics are open:
+ * Short quality text for the small row above the controls while lyrics are open:
  * `[ONLINE] OPUS 160k · 48kHz`, `[LOCAL] FLAC 1076k · 44.1kHz · 24-bit`, `[DOWNLOADED] OPUS 160k · 48kHz`.
  */
 internal fun compactQualityLine(state: PlaybackState): String {
@@ -1017,12 +1035,6 @@ internal fun compactQualityLine(state: PlaybackState): String {
         )
     return if (parts.isEmpty()) source else "$source ${parts.joinToString(" · ")}"
 }
-
-private fun providerLabel(id: String): String =
-    when (id) {
-        "youtube_music" -> "YouTube Music"
-        else -> id.replace('_', ' ').replaceFirstChar { it.uppercase() }
-    }
 
 private const val DISMISS_DRAG_DP = 120
 
@@ -1069,3 +1081,6 @@ private val WAVEFORM_LYRICS_HEIGHT = 124.dp
 
 /** The volume row's height (a slider's touch height). */
 private val VOLUME_ROW_HEIGHT = 48.dp
+
+/** "PLAYING FROM …" plus the playlist line above the cover. */
+private val HEADER_SOURCE_HEIGHT = 64.dp

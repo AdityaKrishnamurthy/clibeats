@@ -45,6 +45,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
+private typealias EnrichedKey = Pair<String, Lyrics?>
+
 /** Sleep timer state: off, a countdown, or "pause when the current track ends". */
 sealed interface SleepTimer {
     data object Off : SleepTimer
@@ -129,8 +131,8 @@ class PlayerViewModel
         /** The most complete lyrics seen per song (with the translations and pronunciations fetched so far). */
         private val enriched =
             java.util.Collections.synchronizedMap(
-                object : LinkedHashMap<String, Lyrics>() {
-                    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Lyrics>?): Boolean {
+                object : LinkedHashMap<EnrichedKey, Lyrics>() {
+                    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<EnrichedKey, Lyrics>?): Boolean {
                         return size > ENRICHED_KEPT
                     }
                 },
@@ -147,10 +149,12 @@ class PlayerViewModel
                 .distinctUntilChanged { a, b -> a?.id == b?.id && a?.streamUrl == b?.streamUrl }
                 .flatMapLatest { track ->
                     if (track == null) return@flatMapLatest flowOf<Pair<Track?, LyricsState>>(null to LyricsState.None)
+                    val revisions = localLyrics?.revision?.takeIf { track.providerId == LOCAL_PROVIDER } ?: flowOf(0L)
                     // Looked up only once lyrics are opened for this song (saves data on songs nobody reads).
                     lyricsRequestedFor
                         .map { it == track.id }
                         .distinctUntilChanged()
+                        .combine(revisions) { wanted, _ -> wanted }
                         .transformLatest<Boolean, Pair<Track?, LyricsState>> { wanted ->
                             if (!wanted) {
                                 emit(track to LyricsState.Idle)
@@ -200,7 +204,9 @@ class PlayerViewModel
                         emit(state)
                         return@transformLatest
                     }
-                    val best = enriched[track.id] ?: loadedState.lyrics
+                    // A rescan can replace the embedded text without changing the local song ID.
+                    val key = track.id to loadedState.lyrics.takeIf { track.providerId == LOCAL_PROVIDER }
+                    val best = enriched[key] ?: loadedState.lyrics
                     emit(loaded(best))
                     val tool = translator
                     val wanted = translate || pronounce
@@ -210,25 +216,13 @@ class PlayerViewModel
                     _extrasLoading.value = true
                     try {
                         val filled = tool.enrich(best, translate, pronounce, translationTarget())
-                        enriched[track.id] = filled
+                        enriched[key] = filled
                         emit(loaded(filled))
-                        keep(track, filled)
+                        if (track.providerId != LOCAL_PROVIDER) onlineLyrics?.save(track.id, filled)
                     } finally {
                         _extrasLoading.value = false
                     }
                 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), LyricsState.None)
-
-        /** Saves lyrics with their translations, so a song's are there next time (and offline, when downloaded). */
-        private suspend fun keep(
-            track: Track,
-            lyrics: Lyrics,
-        ) {
-            if (track.providerId == LOCAL_PROVIDER) {
-                localLyrics?.remember(track, lyrics)
-            } else {
-                onlineLyrics?.save(track.id, lyrics)
-            }
-        }
 
         /** Playback state without 500 ms position ticks, so UI chrome does not recompose twice a second. */
         val playbackMetadata: StateFlow<PlaybackState> =
