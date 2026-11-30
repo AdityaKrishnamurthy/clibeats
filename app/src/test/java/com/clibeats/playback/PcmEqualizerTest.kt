@@ -12,6 +12,7 @@ import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.log10
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -61,6 +62,34 @@ class PcmEqualizerTest {
         val result = processor(EqualizerState(enabled = true, preampDb = 12f)).render(input)
         assertEquals(32_767, result.last { it > 0 }.toInt())
         assertEquals(-16_383.5, result.last().toDouble(), 0.5)
+    }
+
+    @Test
+    fun measuresBoostAndCutAtTheCenterOfEveryBand() {
+        for (center in EQUALIZER_BANDS_HZ) {
+            assertEquals("+9 dB at $center Hz", 9.0, measuredGainDb(center, center, 9f), 0.12)
+            assertEquals("−9 dB at $center Hz", -9.0, measuredGainDb(center, center, -9f), 0.12)
+        }
+    }
+
+    @Test
+    fun bassAndTrebleBoostReachBetweenBandCenters() {
+        assertEquals(6.08, measuredGainDb(62, 85, 9f), 0.15)
+        assertEquals(5.75, measuredGainDb(8_000, 11_000, 9f), 0.15)
+        assertEquals(7.49, measuredGainDb(16_000, 12_000, 9f), 0.15)
+    }
+
+    private fun measuredGainDb(
+        centerHz: Int,
+        signalHz: Int,
+        gainDb: Float,
+    ): Double {
+        val samples = tone(signalHz)
+        val stereo = ShortArray(samples.size * 2) { samples[it / 2] }
+        val processor = processor(EqualizerState(enabled = true))
+        val index = EQUALIZER_BANDS_HZ.indexOf(centerHz)
+        processor.update(EqualizerState(enabled = true).withBandGain(index, gainDb))
+        return 20 * log10(rmsRatio(processor.render(stereo), stereo, 0))
     }
 
     private fun processor(state: EqualizerState): PcmEqualizer =

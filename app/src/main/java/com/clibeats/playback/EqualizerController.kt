@@ -69,6 +69,15 @@ class EqualizerController
             scope.launch { preferences.setEqualizerBand(index, gainDb) }
         }
 
+        /** Audition the curve during a drag. The final position is saved once when the finger lifts. */
+        fun previewGains(gainsDb: List<Float>) {
+            processor.update(state.value.copy(gainsDb = gainsDb))
+        }
+
+        fun discardPreview() {
+            processor.update(state.value)
+        }
+
         fun setPreamp(gainDb: Float) {
             scope.launch { preferences.setEqualizerPreamp(gainDb) }
         }

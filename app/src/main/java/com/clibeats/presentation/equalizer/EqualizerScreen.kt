@@ -156,8 +156,16 @@ fun EqualizerScreen(
                         accent = accent,
                         onChange = { gain ->
                             liveGains = liveGains.toMutableList().also { it[index] = gain }
+                            viewModel.previewGains(liveGains)
                         },
-                        onCommit = { gain -> viewModel.setBand(index, gain) },
+                        onFinish = { gain ->
+                            if (gain == null) {
+                                liveGains = state.gainsDb
+                                viewModel.discardPreview()
+                            } else {
+                                viewModel.setBand(index, gain)
+                            }
+                        },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -300,18 +308,18 @@ private fun ResponseGraph(
     }
 }
 
-/** A thin vertical fader; dragging updates the graph immediately, and releasing saves the band. */
+/** A vertical fader that updates the sound while dragging and saves the band on release. */
 @Composable
 private fun BandSlider(
     frequencyHz: Int,
     gainDb: Float,
     accent: Color,
     onChange: (Float) -> Unit,
-    onCommit: (Float) -> Unit,
+    onFinish: (Float?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currentOnChange by rememberUpdatedState(onChange)
-    val currentOnCommit by rememberUpdatedState(onCommit)
+    val currentOnFinish by rememberUpdatedState(onFinish)
     val border = MaterialTheme.colorScheme.outlineVariant
 
     Column(
@@ -336,17 +344,22 @@ private fun BandSlider(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             var last = gainAtY(down.position.y, top, bottom)
-                            currentOnChange(last)
-                            down.consume()
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-                                last = gainAtY(change.position.y, top, bottom)
+                            var finalGain: Float? = null
+                            try {
                                 currentOnChange(last)
-                                change.consume()
+                                down.consume()
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    last = gainAtY(change.position.y, top, bottom)
+                                    currentOnChange(last)
+                                    change.consume()
+                                }
+                                finalGain = last
+                            } finally {
+                                currentOnFinish(finalGain)
                             }
-                            currentOnCommit(last)
                         }
                     },
         ) {

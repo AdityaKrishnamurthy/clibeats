@@ -17,9 +17,11 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sinh
 
 /** Applies the app's EQ to decoded PCM before AudioTrack and system effects. */
 @OptIn(UnstableApi::class)
@@ -144,7 +146,12 @@ private class PeakFilter(
 ) {
     private val omega = 2 * PI * hz / sampleRate
     private val amplitude = 10.0.pow(gainDb / 40.0)
-    private val alpha = sin(omega) / (2 * 1.41421356237)
+    private val sinOmega = sin(omega)
+
+    // Overlap adjacent bands and compensate for narrowing at the top of the digital frequency range.
+    private val bandwidth = 1.33
+    private val warp = (omega / sinOmega).coerceAtMost(4.0)
+    private val alpha = sinOmega * sinh(ln(2.0) / 2.0 * bandwidth * warp)
     private val a0 = 1 + alpha / amplitude
     private val b0 = (1 + alpha * amplitude) / a0
     private val b1 = -2 * cos(omega) / a0
