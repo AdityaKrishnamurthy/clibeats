@@ -73,6 +73,15 @@ class WidgetRenderKeyTest {
     }
 
     @Test
+    fun `widget background opacity changes invalidate both render caches`() {
+        val base = WidgetStateSnapshot(widgetStyleName = WidgetStyle.TRANSLUCENT.name)
+        val adjusted = base.copy(widgetOpacityPercent = 25)
+        assertThat(base.backdropOpacityPercent).isEqualTo(WidgetStyle.TRANSLUCENT.defaultOpacityPercent)
+        assertThat(adjusted.toRenderKey()).isNotEqualTo(base.toRenderKey())
+        assertThat(adjusted.toVisualAssetKey(base.accentArgb)).isNotEqualTo(base.toVisualAssetKey(base.accentArgb))
+    }
+
+    @Test
     fun `waveformFor generates deterministic normalized amplitudes for widgets`() {
         val first = waveformFor("track-123", 44)
         val second = waveformFor("track-123", 44)

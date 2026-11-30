@@ -2,11 +2,13 @@
 
 package com.clibeats.presentation.widget
 
+import android.graphics.Color
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import app.cash.paparazzi.Paparazzi
 import com.clibeats.R
+import com.clibeats.domain.model.WidgetStyle
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
@@ -15,6 +17,20 @@ import kotlin.math.roundToInt
 class WidgetLayoutTest {
     @get:Rule
     val paparazzi = Paparazzi()
+
+    @Test
+    fun `opacity applies to all widget background styles`() {
+        for (style in WidgetStyle.entries) {
+            val preference = WidgetStateSnapshot(widgetStyleName = style.name, widgetOpacityPercent = 25)
+            val backdrop = WidgetBackdropRenderer.render(null, preference).backdrop
+            try {
+                assertThat(Color.alpha(backdrop.getPixel(0, 0))).isEqualTo(64)
+                assertThat(Color.alpha(backdrop.getPixel(backdrop.width / 2, backdrop.height / 2))).isEqualTo(64)
+            } finally {
+                backdrop.recycle()
+            }
+        }
+    }
 
     @Test
     fun `all five layouts leave room for the title and wide cards fit the waveform and seek zones`() {

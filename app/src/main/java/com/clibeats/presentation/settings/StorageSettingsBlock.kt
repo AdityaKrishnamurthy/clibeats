@@ -166,9 +166,7 @@ internal fun DownloadsSettingsBlock(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text =
-                    "Opus (.opus) with title, artist, album, cover and lyrics inside, " +
-                        "plus an .lrc file for synced lyrics.",
+                text = "Opus (.opus) with title, artist, album, cover and available lyrics embedded.",
                 style = MaterialTheme.typography.labelSmall,
                 color = accent,
             )

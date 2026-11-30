@@ -56,6 +56,7 @@ private data class WidgetChrome(
     val modeName: String,
     val accentName: String,
     val widgetStyle: WidgetStyle,
+    val widgetOpacityPercent: Int?,
     val wallpaper: WallpaperPalette,
 )
 
@@ -110,17 +111,15 @@ class WidgetUpdateCoordinator
             scope.launch {
                 wallpaperPalette.value = readWallpaperPalette()
                 val likedIdsFlow = libraryRepository.getLikedSongs().map { list -> list.mapTo(HashSet()) { it.id } }
-                val themeConfigFlow =
+                val chromeFlow =
                     combine(
                         appPreferences.themeMode,
                         appPreferences.accentColorName,
                         appPreferences.widgetStyle,
-                    ) { mode, accent, style -> Triple(mode, accent, style) }
-
-                val chromeFlow =
-                    combine(themeConfigFlow, wallpaperPalette) { (modeName, accentName, widgetStyle), palette ->
-                        WidgetChrome(modeName, accentName, widgetStyle, palette)
-                    }
+                        appPreferences.widgetOpacityPercent,
+                        wallpaperPalette,
+                        ::WidgetChrome,
+                    )
 
                 val snapshotFlow =
                     combine(
@@ -183,6 +182,7 @@ class WidgetUpdateCoordinator
                 themeModeName = resolvedMode.name,
                 accentArgb = accentArgb,
                 widgetStyleName = chrome.widgetStyle.name,
+                widgetOpacityPercent = chrome.widgetOpacityPercent,
                 positionMs = playback.positionMs,
                 durationMs = playback.durationMs,
             )

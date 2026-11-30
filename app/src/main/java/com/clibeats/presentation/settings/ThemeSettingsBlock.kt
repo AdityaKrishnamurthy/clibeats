@@ -9,6 +9,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -18,12 +20,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,12 +42,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.clibeats.domain.model.WidgetStyle
 import com.clibeats.presentation.theme.Accent
 import com.clibeats.presentation.theme.AccentColor
 import com.clibeats.presentation.theme.CliBeatsThemeMode
 import com.clibeats.presentation.theme.LocalAccentColor
 import com.clibeats.presentation.theme.ThemePalette
+import kotlin.math.roundToInt
 
 @Suppress("LongParameterList")
 @Composable
@@ -52,38 +62,45 @@ internal fun ThemeSettingsBlock(
     onThemeModeChange: (CliBeatsThemeMode) -> Unit,
     onAccentColorChange: (AccentColor) -> Unit,
     onCustomAccentChange: (Color) -> Unit,
-    onWidgetStyleChange: (com.clibeats.domain.model.WidgetStyle) -> Unit = {},
+    onWidgetStyleChange: (WidgetStyle) -> Unit,
+    onWidgetOpacityChange: (Int) -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
     val shownDark = uiState.themeMode.resolve(systemDark) != CliBeatsThemeMode.LIGHT
-    // Open on its page; the big heading shows the current look and folds the choices away.
-    var expanded by rememberSaveable { mutableStateOf(true) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
-    SettingsPanel {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ThemeHeading(palette = palette, uiState = uiState, shownDark = shownDark, expanded = expanded) {
-                expanded = !expanded
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsPanel {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ThemeHeading(palette = palette, uiState = uiState, shownDark = shownDark, expanded = expanded) {
+                    expanded = !expanded
+                }
+                if (expanded) {
+                    ThemeChoices(
+                        uiState = uiState,
+                        palette = palette,
+                        shownDark = shownDark,
+                        onPaletteChange = onPaletteChange,
+                        onThemeModeChange = onThemeModeChange,
+                        onCreate = { creating = true },
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    SectionLabel("ACCENT COLOR — ${uiState.accentColor.displayName.uppercase()}")
+                    AccentColorPicker(
+                        selected = uiState.accentColor,
+                        onSelect = onAccentColorChange,
+                        onCustom = onCustomAccentChange,
+                    )
+                }
             }
-            if (expanded) {
-                ThemeChoices(
-                    uiState = uiState,
-                    palette = palette,
-                    shownDark = shownDark,
-                    onPaletteChange = onPaletteChange,
-                    onThemeModeChange = onThemeModeChange,
-                    onCreate = { creating = true },
-                )
-                Spacer(Modifier.height(4.dp))
-                SectionLabel("ACCENT COLOR — ${uiState.accentColor.displayName.uppercase()}")
-                AccentColorPicker(
-                    selected = uiState.accentColor,
-                    onSelect = onAccentColorChange,
-                    onCustom = onCustomAccentChange,
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            SectionLabel("HOME WIDGET STYLE")
-            WidgetStylePicker(selected = uiState.widgetStyle, onSelect = onWidgetStyleChange)
+        }
+        SettingsPanel {
+            WidgetAppearanceSettings(
+                selected = uiState.widgetStyle,
+                opacityPercent = uiState.widgetOpacityPercent,
+                onSelect = onWidgetStyleChange,
+                onOpacityChange = onWidgetOpacityChange,
+            )
         }
     }
     if (creating) {
@@ -304,37 +321,53 @@ private fun RowScope.AccentSwatch(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WidgetStylePicker(
-    selected: com.clibeats.domain.model.WidgetStyle,
-    onSelect: (com.clibeats.domain.model.WidgetStyle) -> Unit,
+private fun WidgetAppearanceSettings(
+    selected: WidgetStyle,
+    opacityPercent: Int?,
+    onSelect: (WidgetStyle) -> Unit,
+    onOpacityChange: (Int) -> Unit,
 ) {
     val accent = LocalAccentColor.current
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        com.clibeats.domain.model.WidgetStyle.entries.forEach { style ->
-            val isSelected = style == selected
-            val label =
-                if (isSelected) {
-                    "[● ${style.displayName.uppercase()}]"
-                } else {
-                    "[ ${style.displayName.uppercase()} ]"
-                }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .border(
-                            1.dp,
-                            if (isSelected) accent else MaterialTheme.colorScheme.outlineVariant,
-                            SettingsShape,
-                        )
-                        .clickable(role = Role.RadioButton) { onSelect(style) }
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
-            )
+    val savedOpacity = opacityPercent ?: selected.defaultOpacityPercent
+    var opacity by remember(savedOpacity) { mutableFloatStateOf(savedOpacity.toFloat()) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel("HOME WIDGET STYLE")
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WidgetStyle.entries.forEach { style ->
+                val isSelected = style == selected
+                Text(
+                    text = style.displayName,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier =
+                        Modifier
+                            .border(
+                                1.dp,
+                                if (isSelected) accent else MaterialTheme.colorScheme.outlineVariant,
+                                SettingsShape,
+                            )
+                            .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(style) }
+                            .padding(horizontal = 12.dp, vertical = 16.dp),
+                )
+            }
         }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            SectionLabel("BACKGROUND OPACITY")
+            Text("${opacity.roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = accent)
+        }
+        Slider(
+            value = opacity,
+            onValueChange = { opacity = it },
+            onValueChangeFinished = { onOpacityChange(opacity.roundToInt()) },
+            valueRange = 0f..100f,
+            modifier = Modifier.semantics { contentDescription = "Widget background opacity" },
+        )
     }
 }
 

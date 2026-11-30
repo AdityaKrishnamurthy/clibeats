@@ -13,4 +13,5 @@ data class SettingsUiState(
     val themeMode: CliBeatsThemeMode = CliBeatsThemeMode.DARK,
     val accentColor: Accent = Accent.DEFAULT,
     val widgetStyle: WidgetStyle = WidgetStyle.FROSTED_GLASS,
+    val widgetOpacityPercent: Int? = null,
 )
