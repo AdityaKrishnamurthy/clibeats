@@ -39,7 +39,7 @@ class AndroidAutoBrowser
         private val historyRepository: HistoryRepository,
         private val songDao: SongDao,
     ) {
-        suspend fun libraryRoot(recent: Boolean): MediaItem {
+        fun libraryRoot(recent: Boolean): MediaItem {
             val id = if (recent) RECENT_ROOT else ROOT
             return container(
                 id = id,

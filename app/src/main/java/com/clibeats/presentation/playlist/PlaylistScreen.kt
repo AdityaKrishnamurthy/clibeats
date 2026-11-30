@@ -295,6 +295,7 @@ fun PlaylistScreen(
                             onPlayPlaylist = { viewModel.playNow(it) },
                             onPlayPinned = { viewModel.playNow(null, pinned = it) },
                             gridState = browserGridState,
+                            onPlaylistOrderChange = viewModel::setPlaylistOrder,
                         )
                 }
             }

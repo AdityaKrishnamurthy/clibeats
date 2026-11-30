@@ -199,34 +199,25 @@ class TrackDownloadManager
             val chunksFile = store.chunksFile(hash)
             try {
                 store.existingDownload(track.id)?.let { existing ->
-                    scope.launch { exporter?.embedMetadataIntoFile(existing, track) }
                     updateStatus(track.id, DownloadStatus.Completed(existing))
                     onlineLyrics?.let { lyrics -> scope.launch { lyrics.get().prefetch(track) } }
                     keepCover(track)
                     return true
                 }
 
-                val cachedMp4 =
+                // Already streamed in full (and in high quality): copy it from the song cache, no download.
+                val cached =
                     runCatching {
-                        fetcher.copyFromSongCache(track, partFile, requireMp4 = true) { pct ->
+                        fetcher.copyFromSongCache(track, partFile) { pct ->
                             updateStatus(track.id, DownloadStatus.Downloading(pct))
                         }
                     }.getOrNull()
-                if (cachedMp4 != null) {
-                    return completeDownloadedTrack(track, hash, partFile, cachedMp4)
+                if (cached != null) {
+                    return completeDownloadedTrack(track, hash, partFile, cached)
                 }
 
-                val streamUrl = fetcher.resolveStreamUrl(track, forceRefresh = false, preferMp4 = true)
+                val streamUrl = fetcher.resolveStreamUrl(track, forceRefresh = false)
                 if (streamUrl == null) {
-                    val cachedAny =
-                        runCatching {
-                            fetcher.copyFromSongCache(track, partFile, requireMp4 = false) { pct ->
-                                updateStatus(track.id, DownloadStatus.Downloading(pct))
-                            }
-                        }.getOrNull()
-                    if (cachedAny != null) {
-                        return completeDownloadedTrack(track, hash, partFile, cachedAny)
-                    }
                     updateStatus(track.id, DownloadStatus.Failed("No stream URL available"))
                     return false
                 }
@@ -287,7 +278,7 @@ class TrackDownloadManager
             if (!succeeded) {
                 val cachedFallback =
                     runCatching {
-                        fetcher.copyFromSongCache(track, partFile, requireMp4 = false) { pct ->
+                        fetcher.copyFromSongCache(track, partFile) { pct ->
                             updateStatus(track.id, DownloadStatus.Downloading(pct))
                         }
                     }.getOrNull()
@@ -308,11 +299,9 @@ class TrackDownloadManager
             format: DownloadFormat,
         ): Boolean {
             val file = store.saveCompleted(track, hash, partFile, format)
-            // Remux fragmented DASH MP4 if needed and embed title, artist, album, cover art, and
-            // lyrics before announcing completion so exported/external players never see blank tags.
-            if (exporter?.embedMetadataIntoFile(file, track) == true) {
-                store.updateFileSize(track.id, file.length())
-            }
+            // Done as soon as the audio is saved. The file stays the untouched original: the app keeps the cover
+            // and lyrics itself, and Export writes them into the copy it makes (waiting here for a lyrics and cover
+            // lookup, then rewriting the whole file, made every download slower).
             updateStatus(track.id, DownloadStatus.Completed(file))
             // The lyrics come along (looked up now, while online), so the song shows them offline too.
             onlineLyrics?.let { lyrics -> scope.launch { lyrics.get().prefetch(track) } }
@@ -330,14 +319,25 @@ class TrackDownloadManager
             updateStatus(trackId, DownloadStatus.Idle)
         }
 
-        suspend fun moveDownloadsToFolder(
+        /** Copies downloaded songs to a folder the user picked; they stay downloaded in the app. */
+        suspend fun exportDownloadsToFolder(
             treeUri: android.net.Uri,
             songIds: Set<String>? = null,
-        ): MoveFromCacheResult? = exporter?.moveDownloads(treeUri, songIds, ::deleteDownload)
+            onProgress: (String?) -> Unit = {},
+        ): ExportResult? = exporter?.exportDownloads(treeUri, songIds, onProgress, ::redownloadForExport)
 
-        suspend fun moveCachedSongsToFolder(treeUri: android.net.Uri): MoveFromCacheResult? {
-            return exporter?.moveCachedSongs(treeUri)
-        }
+        private suspend fun redownloadForExport(item: ExportableDownload): ExportableDownload? =
+            downloadSlots.withPermit {
+                OpusExport.redownload(item, context.cacheDir, fetcher, store)?.also { replacement ->
+                    _downloads.update { downloads ->
+                        if ((downloads[item.songId] as? DownloadStatus.Completed)?.file == item.file) {
+                            downloads + (item.songId to DownloadStatus.Completed(replacement.file))
+                        } else {
+                            downloads
+                        }
+                    }
+                }
+            }
 
         suspend fun deleteDownload(trackId: String) {
             withContext(Dispatchers.IO + NonCancellable) {

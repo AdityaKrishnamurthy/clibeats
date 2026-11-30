@@ -93,9 +93,9 @@
             <ImageView
                 android:id="@+id/widget_artwork"
                 android:layout_width="64dp"
-                android:layout_height="64dp"
+                android:layout_height="match_parent"
                 android:contentDescription="@string/widget_artwork_cd"
-                android:scaleType="centerCrop" />
+                android:scaleType="fitCenter" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -156,7 +156,7 @@
 
             <TextView
                 android:id="@+id/widget_time_elapsed"
-                android:layout_width="wrap_content"
+                android:layout_width="36dp"
                 android:layout_height="wrap_content"
                 android:includeFontPadding="false"
                 android:maxLines="1"
@@ -165,20 +165,33 @@
                 android:textSize="9sp"
                 android:typeface="monospace" />
 
-            <ImageView
-                android:id="@+id/widget_waveform"
+            <FrameLayout
                 android:layout_width="0dp"
-                android:layout_height="30dp"
+                android:layout_height="match_parent"
                 android:layout_marginHorizontal="6dp"
-                android:layout_weight="1"
-                android:adjustViewBounds="true"
-                android:contentDescription="@string/widget_waveform_cd"
-                android:scaleType="fitXY" />
+                android:layout_weight="1">
+
+                <ImageView
+                    android:id="@+id/widget_waveform"
+                    android:layout_width="match_parent"
+                    android:layout_height="30dp"
+                    android:layout_gravity="center_vertical"
+                    android:contentDescription="@string/widget_waveform_cd"
+                    android:scaleType="fitXY" />
+
+                <LinearLayout
+                    android:id="@+id/widget_waveform_seek_targets"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:layoutDirection="ltr"
+                    android:orientation="horizontal" />
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/widget_time_total"
-                android:layout_width="wrap_content"
+                android:layout_width="36dp"
                 android:layout_height="wrap_content"
+                android:gravity="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="0:00"

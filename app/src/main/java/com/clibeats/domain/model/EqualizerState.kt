@@ -2,7 +2,7 @@
 
 package com.clibeats.domain.model
 
-/** The ten bands CLIBeats exposes, in Hz. The same centers are used by DynamicsProcessing and Equalizer. */
+/** The centers of the ten PCM equalizer bands, in Hz. */
 val EQUALIZER_BANDS_HZ: List<Int> = listOf(31, 62, 125, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000)
 
 const val EQUALIZER_MIN_GAIN_DB = -12f

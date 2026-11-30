@@ -12,12 +12,16 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.clibeats.data.cache.MediaCaches
 import com.clibeats.data.local.dao.DownloadedTrackDao
 import com.clibeats.playback.DeferredDataSourceFactory
 import com.clibeats.playback.LocalOrRemoteMediaSourceFactory
+import com.clibeats.playback.PcmEqualizer
 import com.clibeats.playback.StreamResolver
 import com.clibeats.playback.TrackUriResolver
 import dagger.Module
@@ -56,6 +60,7 @@ object PlaybackModule {
         streamResolver: dagger.Lazy<StreamResolver>,
         mediaCaches: dagger.Lazy<MediaCaches>,
         downloadedTrackDao: dagger.Lazy<DownloadedTrackDao>,
+        equalizer: PcmEqualizer,
     ): ExoPlayer {
         // Start playback after 0.3s of audio instead of Media3's 2.5s default.
         val loadControl =
@@ -92,7 +97,19 @@ object PlaybackModule {
                 local = DefaultMediaSourceFactory(DefaultDataSource.Factory(context)),
                 remote = DefaultMediaSourceFactory(cachedFactory),
             )
-        return ExoPlayer.Builder(context)
+        val renderersFactory =
+            object : DefaultRenderersFactory(context) {
+                override fun buildAudioSink(
+                    context: Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean,
+                ): AudioSink =
+                    DefaultAudioSink.Builder(context)
+                        .setAudioProcessors(arrayOf(equalizer))
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .build()
+            }
+        return ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)

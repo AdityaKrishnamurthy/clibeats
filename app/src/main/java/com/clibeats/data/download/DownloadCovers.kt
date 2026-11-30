@@ -128,6 +128,7 @@ class DownloadCovers
             private const val TEMP = ".tmp"
             private const val COVER_TARGET_PX = 600
             private const val COVER_JPEG_QUALITY = 90
+            private const val COVER_JPEG_QUALITY_STEP = 10
 
             /**
              * Decodes any Android-supported image ([rawBytes], including WebP, PNG, or progressive
@@ -136,15 +137,21 @@ class DownloadCovers
              * reliably. Returns `null` if decoding fails or Bitmap runtime is unavailable.
              */
             @Suppress("TooGenericExceptionCaught", "ReturnCount")
-            fun transcodeToBaselineJpeg(rawBytes: ByteArray): ByteArray? {
+            fun transcodeToBaselineJpeg(
+                rawBytes: ByteArray,
+                maxBytes: Int = Int.MAX_VALUE,
+            ): ByteArray? {
                 if (rawBytes.isEmpty()) return null
                 return runCatching {
                     val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
-                    encodeSquareJpeg(decoded)
+                    encodeSquareJpeg(decoded, maxBytes)
                 }.getOrNull()
             }
 
-            private fun encodeSquareJpeg(decoded: Bitmap): ByteArray? {
+            private fun encodeSquareJpeg(
+                decoded: Bitmap,
+                maxBytes: Int,
+            ): ByteArray? {
                 val side = minOf(decoded.width, decoded.height)
                 if (side <= 0) {
                     decoded.recycle()
@@ -166,7 +173,13 @@ class DownloadCovers
                     drawBitmap(scaled, 0f, 0f, null)
                 }
                 val out = ByteArrayOutputStream()
-                val ok = opaque.compress(Bitmap.CompressFormat.JPEG, COVER_JPEG_QUALITY, out)
+                var quality = COVER_JPEG_QUALITY
+                var ok: Boolean
+                do {
+                    out.reset()
+                    ok = opaque.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                    quality -= COVER_JPEG_QUALITY_STEP
+                } while (ok && out.size() > maxBytes && quality > 0)
                 opaque.recycle()
                 if (scaled !== cropped) scaled.recycle()
                 if (cropped !== decoded) cropped.recycle()

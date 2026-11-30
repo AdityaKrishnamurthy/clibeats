@@ -3,6 +3,7 @@
 package com.clibeats.presentation.playlist
 
 import com.clibeats.data.download.TrackDownloadManager
+import com.clibeats.data.preferences.AppPreferences
 import com.clibeats.domain.model.Playlist
 import com.clibeats.domain.model.Track
 import com.clibeats.domain.repository.PlaybackRepository
@@ -70,6 +71,30 @@ class PlaylistViewModelTest {
             assertThat(viewModel.uiState.value).isInstanceOf(PlaylistUiState.Success::class.java)
             val success = viewModel.uiState.value as PlaylistUiState.Success
             assertThat(success.playlists).isEmpty()
+        }
+
+    @Test
+    fun `custom playlist order survives repository updates and appends new playlists`() =
+        runTest {
+            val a = Playlist("a", "A", null, null, 0, true, "app")
+            val b = a.copy(id = "b", name = "B")
+            val c = a.copy(id = "c", name = "C")
+            val savedOrder = MutableStateFlow(listOf("b", "a"))
+            val preferences = mock<AppPreferences>()
+            whenever(preferences.playlistOrder).thenReturn(savedOrder)
+            fakePlaylistsFlow.value = listOf(a, b)
+            val model = PlaylistViewModel(playlistRepository, playbackRepository, appPreferences = preferences)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.uiState.collect {} }
+            testDispatcher.scheduler.runCurrent()
+            assertThat((model.uiState.value as PlaylistUiState.Success).playlists).containsExactly(b, a).inOrder()
+
+            fakePlaylistsFlow.value = listOf(c, a, b)
+            testDispatcher.scheduler.runCurrent()
+            assertThat((model.uiState.value as PlaylistUiState.Success).playlists).containsExactly(b, a, c).inOrder()
+
+            model.setPlaylistOrder(listOf(c, a, b))
+            testDispatcher.scheduler.runCurrent()
+            verify(preferences).setPlaylistOrder(listOf("c", "a", "b"))
         }
 
     @Test

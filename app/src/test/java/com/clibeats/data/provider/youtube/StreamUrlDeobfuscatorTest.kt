@@ -46,26 +46,6 @@ class StreamUrlDeobfuscatorTest {
     }
 
     @Test
-    fun `preferMp4 selects m4a stream even when webm has higher bitrate`() {
-        val streamingData =
-            Json.parseToJsonElement(
-                """
-                {"adaptiveFormats":[
-                  {"itag":140,"mimeType":"audio/mp4; codecs=\"mp4a.40.2\"","bitrate":129000,
-                   "url":"https://a.example/m4a"},
-                  {"itag":251,"mimeType":"audio/webm; codecs=\"opus\"","bitrate":160000,
-                   "url":"https://a.example/opus"}
-                ]}
-                """.trimIndent(),
-            )
-
-        val extracted = StreamUrlDeobfuscator.extractAudioStream(streamingData, "test", preferMp4 = true)
-
-        assertThat(requireNotNull(extracted).itag).isEqualTo(140)
-        assertThat(extracted.mimeType).contains("mp4")
-    }
-
-    @Test
     fun `cipher-only formats fail instead of returning a bogus url`() {
         val streamingData =
             Json.parseToJsonElement(

@@ -21,6 +21,9 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -132,37 +135,24 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun `moveDownloadsFromCache surfaces moved count and folder label`() =
+    fun `exportDownloads copies and reports the count and folder`() =
         runTest(testDispatcher) {
             val target = org.mockito.kotlin.mock<android.net.Uri>()
-            whenever(downloadManager.moveDownloadsToFolder(target, null)).thenReturn(
-                com.clibeats.data.download.MoveFromCacheResult(
-                    movedCount = 3,
-                    failedCount = 0,
+            whenever(downloadManager.exportDownloadsToFolder(eq(target), isNull(), any())).thenReturn(
+                com.clibeats.data.download.ExportResult(
+                    exportedCount = 3,
+                    failedCount = 1,
                     folderLabel = "Music/Export",
+                    redownloadedCount = 2,
                 ),
             )
-            viewModel.moveDownloadsFromCache(target)
+            viewModel.exportDownloads(target)
             testDispatcher.scheduler.advanceUntilIdle()
-            assertThat(viewModel.moveMessage.value).isEqualTo("Moved 3 songs to Music/Export")
+            assertThat(viewModel.moveMessage.value)
+                .isEqualTo("Exported 3 songs to Music/Export. 2 re-downloaded in Opus. 1 failed")
             assertThat(viewModel.movingFromCache.value).isFalse()
-        }
-
-    @Test
-    fun `moveSongCacheToFolder delegates to downloadManager and reports empty cache`() =
-        runTest(testDispatcher) {
-            val target = org.mockito.kotlin.mock<android.net.Uri>()
-            whenever(downloadManager.moveCachedSongsToFolder(target)).thenReturn(
-                com.clibeats.data.download.MoveFromCacheResult(
-                    movedCount = 0,
-                    failedCount = 0,
-                    skippedIncompleteCount = 1,
-                    folderLabel = "Music",
-                ),
-            )
-            viewModel.moveSongCacheToFolder(target)
-            testDispatcher.scheduler.advanceUntilIdle()
-            assertThat(viewModel.moveMessage.value).isEqualTo("No full songs in streaming cache")
+            // Exporting never deletes the downloads.
+            verify(downloadManager, org.mockito.kotlin.never()).deleteDownload(org.mockito.kotlin.any())
         }
 
     @Test

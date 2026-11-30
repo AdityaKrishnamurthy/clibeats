@@ -1,7 +1,5 @@
 package com.clibeats.presentation.widget
 
-import android.appwidget.AppWidgetManager
-import android.os.Bundle
 import com.clibeats.domain.model.WidgetStyle
 import com.clibeats.presentation.player.waveformFor
 import com.clibeats.presentation.theme.CliBeatsThemeMode
@@ -51,48 +49,27 @@ class WidgetRenderKeyTest {
 
     @Test
     fun `resolveBucket maps 2x1 2x2 4x1 4x2 and 4x3 sizes properly`() {
-        val mini =
-            Bundle().apply {
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 56)
-            }
-        val small =
-            Bundle().apply {
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
-            }
-        val compact =
-            Bundle().apply {
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 64)
-            }
-        val medium =
-            Bundle().apply {
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 130)
-            }
-        val large =
-            Bundle().apply {
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 190)
-            }
-
-        assertThat(CliBeatsWidgetRenderer.resolveBucket(mini)).isEqualTo(WidgetSizeBucket.MINI_PILL)
-        assertThat(CliBeatsWidgetRenderer.resolveBucket(small)).isEqualTo(WidgetSizeBucket.SMALL_SQUARE)
-        assertThat(CliBeatsWidgetRenderer.resolveBucket(compact)).isEqualTo(WidgetSizeBucket.COMPACT_BAR)
-        assertThat(CliBeatsWidgetRenderer.resolveBucket(medium)).isEqualTo(WidgetSizeBucket.MEDIUM_CARD)
-        assertThat(CliBeatsWidgetRenderer.resolveBucket(large)).isEqualTo(WidgetSizeBucket.LARGE_CARD)
-        assertThat(CliBeatsWidgetRenderer.resolveBucket(null)).isEqualTo(WidgetSizeBucket.MEDIUM_CARD)
+        assertThat(CliBeatsWidgetRenderer.resolveBucket(110, 56)).isEqualTo(WidgetSizeBucket.MINI_PILL)
+        assertThat(CliBeatsWidgetRenderer.resolveBucket(110, 110)).isEqualTo(WidgetSizeBucket.SMALL_SQUARE)
+        assertThat(CliBeatsWidgetRenderer.resolveBucket(250, 64)).isEqualTo(WidgetSizeBucket.COMPACT_BAR)
+        assertThat(CliBeatsWidgetRenderer.resolveBucket(250, 130)).isEqualTo(WidgetSizeBucket.MEDIUM_CARD)
+        assertThat(CliBeatsWidgetRenderer.resolveBucket(250, 190)).isEqualTo(WidgetSizeBucket.LARGE_CARD)
     }
 
     @Test
-    fun `waveform bar counts stay dense enough across widget widths`() {
-        assertThat(WidgetWaveformRenderer.mediumBarCount(480)).isIn(40..72)
-        assertThat(WidgetWaveformRenderer.mediumBarCount(1400)).isIn(40..72)
-        assertThat(WidgetWaveformRenderer.largeBarCount(480)).isIn(56..96)
-        assertThat(WidgetWaveformRenderer.largeBarCount(1400)).isIn(56..96)
-        assertThat(WidgetWaveformRenderer.largeBarCount(1400))
-            .isGreaterThan(WidgetWaveformRenderer.mediumBarCount(1400))
+    fun `waveform width bar counts and seeking follow the space in the card`() {
+        assertThat(WidgetWaveformRenderer.contentWidthDp(250)).isEqualTo(138)
+        assertThat(WidgetWaveformRenderer.barCount(68, large = false)).isEqualTo(17)
+        assertThat(WidgetWaveformRenderer.barCount(200, large = false)).isEqualTo(50)
+        assertThat(WidgetWaveformRenderer.barCount(200, large = true)).isEqualTo(66)
+        assertThat(widgetSeekTargets(68)).containsExactly(0, 48, 95).inOrder()
+        assertThat(widgetSeekTargets(260)).containsExactly(0, 14, 27, 41, 54, 68, 81, 95).inOrder()
+    }
+
+    @Test
+    fun `frosted is the default and an explicit solid style is preserved`() {
+        assertThat(WidgetStyle.fromName(null)).isEqualTo(WidgetStyle.FROSTED_GLASS)
+        assertThat(WidgetStateSnapshot(widgetStyleName = "SOLID_TUI").widgetStyle).isEqualTo(WidgetStyle.SOLID_TUI)
     }
 
     @Test

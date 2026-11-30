@@ -7,7 +7,7 @@
 **A free, open-source Android music player with a terminal-inspired interface.**<br>
 Stream online or play your own lossless library — no ads, no accounts, no tracking.
 
-[![Version](https://img.shields.io/badge/version-2.10.1-1DB954)](#)
+[![Version](https://img.shields.io/badge/version-2.10.5-1DB954)](#)
 [![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FOmprakash-p06%2Fclibeats%2Fstats%2Fdownloads-badge.json)](#downloads)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.x-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
@@ -174,8 +174,8 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
   played or seen for the longest is removed automatically.
 - **Downloads are separate** (Settings → Downloads: every song, remove one or all) and never touched by the caches:
   each download keeps its own cover and lyrics, so clearing the cover cache doesn't blank them offline.
-- **Move from cache (`[ MOVE FROM CACHE ]`):** export completed cached songs or downloads directly to any device folder
-  (`Title - Artist.<ext>`) with artist details, album, cover art, and lyrics compiled into the audio file.
+- **Downloads in the best quality (Opus)** and **Export to folder** copies them as standard `.opus` files
+  (`Title - Artist.opus`, plus `.lrc`) with title, artist, album, cover art and lyrics inside; they stay downloaded.
 - **Song cache:** streamed songs replay instantly without using data; local files are never duplicated.
 - One shared thumbnail per cover, disk-cached images, lightweight list rendering.
 

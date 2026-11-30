@@ -3,6 +3,11 @@
     <string name="widget_description">Frosted terminal playback controls with waveform progress bar</string>
     <string name="widget_artwork_cd">Track artwork</string>
     <string name="widget_waveform_cd">Playback progress waveform</string>
+    <string name="widget_seek_to">Seek to %1$s</string>
+    <string name="widget_mini_label">CLIBeats · Mini (2×1)</string>
+    <string name="widget_mini_desc">Current track and play/pause</string>
+    <string name="widget_small_label">CLIBeats · Small (2×2)</string>
+    <string name="widget_small_desc">Artwork, play/pause and favorites</string>
     <string name="widget_compact_label">CLIBeats · Compact (4×1)</string>
     <string name="widget_compact_desc">Slim frosted terminal dock player</string>
     <string name="widget_large_label">CLIBeats · Large (4×3)</string>

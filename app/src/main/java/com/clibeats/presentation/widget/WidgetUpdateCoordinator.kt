@@ -83,7 +83,14 @@ class WidgetUpdateCoordinator
         private var cachedAssetKey: WidgetVisualAssetKey? = null
         private var cachedBackdropBitmap: Bitmap? = null
         private var cachedFramedArtwork: Bitmap? = null
-        private val wallpaperPalette = MutableStateFlow(readWallpaperPalette())
+
+        // Read in the background once started: asking for wallpaper colours can be slow, and this object is
+        // created while the app is starting.
+        private val wallpaperPalette = MutableStateFlow(WallpaperPalette(null, null))
+
+        /** The newest state, so a widget added later shows the current song at once. */
+        @Volatile
+        private var latest: WidgetStateSnapshot? = null
         private val wallpaperListener =
             WallpaperManager.OnColorsChangedListener { colors, which ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && which and WallpaperManager.FLAG_SYSTEM != 0) {
@@ -101,6 +108,7 @@ class WidgetUpdateCoordinator
             registerWallpaperListener()
 
             scope.launch {
+                wallpaperPalette.value = readWallpaperPalette()
                 val likedIdsFlow = libraryRepository.getLikedSongs().map { list -> list.mapTo(HashSet()) { it.id } }
                 val themeConfigFlow =
                     combine(
@@ -127,8 +135,13 @@ class WidgetUpdateCoordinator
                         .distinctUntilChanged { a, b -> a.toRenderKey() == b.toRenderKey() }
                         .debounce(WIDGET_DEBOUNCE_MS)
 
-                launch { snapshotFlow.collect { snapshot -> pushToLaunchers(snapshot) } }
-                launch { manualRefresh.collect { pushToLaunchers(WidgetSnapshotStore.load(context)) } }
+                launch {
+                    snapshotFlow.collect { snapshot ->
+                        latest = snapshot
+                        pushToLaunchers(snapshot)
+                    }
+                }
+                launch { manualRefresh.collect { pushToLaunchers(latest ?: WidgetSnapshotStore.load(context)) } }
             }
         }
 
@@ -196,13 +209,14 @@ class WidgetUpdateCoordinator
         }
 
         private suspend fun pushToLaunchers(snapshot: WidgetStateSnapshot) {
-            WidgetSnapshotStore.save(context, snapshot)
             val manager = AppWidgetManager.getInstance(context)
             val ids =
                 CliBeatsWidgetComponents.all(context)
                     .flatMap { component -> manager.getAppWidgetIds(component).toList() }
                     .distinct()
+            // No widget on the home screen: nothing to draw or save while music plays.
             if (ids.isEmpty()) return
+            WidgetSnapshotStore.save(context, snapshot)
 
             val artwork = loadArtworkIfChanged(snapshot.artworkUrl)
             val assetKey = snapshot.toVisualAssetKey(snapshot.accentArgb)

@@ -46,7 +46,7 @@
         android:layout_height="match_parent"
         android:orientation="vertical"
         android:paddingHorizontal="14dp"
-        android:paddingVertical="10dp">
+        android:paddingVertical="8dp">
 
         <!-- Header strip: > now_playing   [ SPEAKER ] -->
         <LinearLayout
@@ -88,15 +88,14 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingVertical="4dp">
+            android:orientation="horizontal">
 
             <ImageView
                 android:id="@+id/widget_artwork"
-                android:layout_width="58dp"
-                android:layout_height="58dp"
+                android:layout_width="50dp"
+                android:layout_height="match_parent"
                 android:contentDescription="@string/widget_artwork_cd"
-                android:scaleType="centerCrop" />
+                android:scaleType="fitCenter" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -151,13 +150,13 @@
             android:id="@+id/widget_waveform_row"
             android:layout_width="match_parent"
             android:layout_height="24dp"
-            android:layout_marginBottom="6dp"
+            android:layout_marginBottom="4dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/widget_time_elapsed"
-                android:layout_width="wrap_content"
+                android:layout_width="36dp"
                 android:layout_height="wrap_content"
                 android:includeFontPadding="false"
                 android:maxLines="1"
@@ -166,20 +165,33 @@
                 android:textSize="9sp"
                 android:typeface="monospace" />
 
-            <ImageView
-                android:id="@+id/widget_waveform"
+            <FrameLayout
                 android:layout_width="0dp"
-                android:layout_height="20dp"
+                android:layout_height="match_parent"
                 android:layout_marginHorizontal="6dp"
-                android:adjustViewBounds="true"
-                android:layout_weight="1"
-                android:contentDescription="@string/widget_waveform_cd"
-                android:scaleType="fitXY" />
+                android:layout_weight="1">
+
+                <ImageView
+                    android:id="@+id/widget_waveform"
+                    android:layout_width="match_parent"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center_vertical"
+                    android:contentDescription="@string/widget_waveform_cd"
+                    android:scaleType="fitXY" />
+
+                <LinearLayout
+                    android:id="@+id/widget_waveform_seek_targets"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:layoutDirection="ltr"
+                    android:orientation="horizontal" />
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/widget_time_total"
-                android:layout_width="wrap_content"
+                android:layout_width="36dp"
                 android:layout_height="wrap_content"
+                android:gravity="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="0:00"
@@ -191,7 +203,7 @@
         <!-- Bottom terminal key row -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="32dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 

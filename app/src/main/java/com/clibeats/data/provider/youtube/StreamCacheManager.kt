@@ -15,15 +15,15 @@ class StreamCacheManager
         private fun cacheKey(
             providerId: String,
             videoId: String,
-            preferMp4: Boolean = false,
-        ): String = if (preferMp4) "$providerId:$videoId:mp4" else "$providerId:$videoId"
+            separateEntry: Boolean = false,
+        ): String = if (separateEntry) "$providerId:$videoId:best" else "$providerId:$videoId"
 
         fun get(
             providerId: String,
             videoId: String,
-            preferMp4: Boolean = false,
+            separateEntry: Boolean = false,
         ): ExtractedStreamInfo? {
-            val key = cacheKey(providerId, videoId, preferMp4)
+            val key = cacheKey(providerId, videoId, separateEntry)
             val info = cache[key] ?: return null
 
             // Check expiration with a 60-second safety margin
@@ -38,17 +38,17 @@ class StreamCacheManager
             providerId: String,
             videoId: String,
             info: ExtractedStreamInfo,
-            preferMp4: Boolean = false,
+            separateEntry: Boolean = false,
         ) {
-            cache[cacheKey(providerId, videoId, preferMp4)] = info
+            cache[cacheKey(providerId, videoId, separateEntry)] = info
         }
 
         fun invalidate(
             providerId: String,
             videoId: String,
         ) {
-            cache.remove(cacheKey(providerId, videoId, preferMp4 = false))
-            cache.remove(cacheKey(providerId, videoId, preferMp4 = true))
+            cache.remove(cacheKey(providerId, videoId, separateEntry = false))
+            cache.remove(cacheKey(providerId, videoId, separateEntry = true))
         }
 
         fun clear() {

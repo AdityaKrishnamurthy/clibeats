@@ -62,7 +62,7 @@ internal fun formatMb(mb: Int): String =
 
 private fun trimZeros(number: String): String = if ('.' in number) number.trimEnd('0').trimEnd('.') else number
 
-/** State + action for moving cached/downloaded songs into a user-selected folder. */
+/** State + actions for exporting downloaded songs to a folder the user picks. */
 internal class MoveFromCacheUi(
     val isMoving: Boolean = false,
     val message: String? = null,
@@ -83,7 +83,6 @@ internal fun StorageSettingsBlock(
     onClearArtworkCache: () -> Unit,
     onClearSongCache: () -> Unit,
     lyrics: LyricsStorage = LyricsStorage(),
-    moveCache: MoveFromCacheUi = MoveFromCacheUi(),
 ) {
     val accent = LocalAccentColor.current
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -117,24 +116,6 @@ internal fun StorageSettingsBlock(
                 onSelect = onSongLimitChange,
                 onClear = onClearSongCache,
             )
-            if (cacheUsage.songBytes > 0L) {
-                TuiButton(
-                    text = if (moveCache.isMoving) "MOVING..." else "MOVE FROM CACHE",
-                    enabled = !moveCache.isMoving,
-                    onClick = moveCache.onMoveAll,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .semantics { contentDescription = "Move cached songs to folder" },
-                )
-            }
-            moveCache.message?.let { message ->
-                Text(
-                    text = "> $message",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = accent,
-                )
-            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             CacheRow(
                 label = "Cover art",
@@ -158,7 +139,7 @@ internal fun StorageSettingsBlock(
     }
 }
 
-/** Settings → Downloads: every downloaded song, moving to a folder, or removing one or all. */
+/** Settings → Downloads: every downloaded song, exporting copies to a folder, or removing one or all. */
 @Suppress("LongMethod")
 @Composable
 internal fun DownloadsSettingsBlock(
@@ -179,15 +160,15 @@ internal fun DownloadsSettingsBlock(
             Text(text = formatSize(downloadedBytes), style = MaterialTheme.typography.headlineSmall, color = accent)
             Text(
                 text =
-                    "Saved for offline with their covers and lyrics in app storage. Export them to any folder " +
-                        "on your phone with artist details, cover art, and lyrics compiled in, or remove them here.",
+                    "Saved for offline in the best quality YouTube Music has, with their covers and lyrics. " +
+                        "Export copies them to a folder and keeps them downloaded here.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 text =
-                    "Format: lossless original (no re-encode) \u00b7 .mka for Opus, .m4a for AAC, " +
-                        ".flac for FLAC, .mp3 for MP3",
+                    "Opus (.opus) with title, artist, album, cover and lyrics inside, " +
+                        "plus an .lrc file for synced lyrics.",
                 style = MaterialTheme.typography.labelSmall,
                 color = accent,
             )

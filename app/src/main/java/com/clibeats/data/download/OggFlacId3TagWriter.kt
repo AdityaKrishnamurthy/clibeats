@@ -92,19 +92,23 @@ internal object OggFlacId3TagWriter {
         if (pages.size < 2) return null
 
         val packet2 = ByteArrayOutputStream()
-        var commentEndIdx = 1
-        for (i in 1 until pages.size) {
+        val commentEndIdx = (1 until pages.size).firstOrNull { i -> pages[i].segmentLengths.any { it < 255 } }
+        commentEndIdx ?: return null
+        for (i in 1 until commentEndIdx) {
             packet2.write(pages[i].payload)
-            val endsPacket = pages[i].segmentLengths.lastOrNull()?.let { it < 255 } ?: true
-            commentEndIdx = i
-            if (endsPacket) break
         }
+        val lastCommentPage = pages[commentEndIdx]
+        val lastCommentSegment = lastCommentPage.segmentLengths.indexOfFirst { it < 255 }
+        val commentSegments = lastCommentPage.segmentLengths.take(lastCommentSegment + 1)
+        val commentBytes = commentSegments.sum()
+        packet2.write(lastCommentPage.payload, 0, commentBytes)
         val rawPacket = packet2.toByteArray()
+        val isOpus = pages[0].payload.toString(Charsets.ISO_8859_1).startsWith("OpusHead")
         val prefix =
             when {
-                rawPacket.size >= 8 && String(rawPacket, 0, 8, Charsets.ISO_8859_1) == "OpusTags" ->
+                isOpus && rawPacket.size >= 8 && String(rawPacket, 0, 8, Charsets.ISO_8859_1) == "OpusTags" ->
                     rawPacket.copyOfRange(0, 8)
-                rawPacket.size >= 7 && rawPacket[0].toInt() == 3 &&
+                !isOpus && rawPacket.size >= 7 && rawPacket[0].toInt() == 3 &&
                     String(rawPacket, 1, 6, Charsets.ISO_8859_1) == "vorbis" ->
                     rawPacket.copyOfRange(0, 7)
                 else -> return null
@@ -112,15 +116,28 @@ internal object OggFlacId3TagWriter {
 
         val existing = parseVorbisCommentPairs(rawPacket.copyOfRange(prefix.size, rawPacket.size))
         val (vendor, comments) = mergeVorbisComments(existing, meta, includePictureBase64 = true)
-        val rebuiltPacket = prefix + buildVorbisCommentBlock(vendor, comments)
+        val commentBlock = buildVorbisCommentBlock(if (isOpus) "CLIBeats" else vendor, comments)
+        val rebuiltPacket = if (isOpus) prefix + commentBlock else prefix + commentBlock + 1.toByte()
 
         val serial = pages[1].serial
         val replacementPages = encodePacketToOggPages(rebuiltPacket, serial, startSequence = 1)
         val out = ByteArrayOutputStream(bytes.size + rebuiltPacket.size)
-        out.write(encodeOggPage(pages[0]))
+        val firstPage = pages[0]
+        out.write(bytes, 0, 27 + firstPage.segmentLengths.size + firstPage.payload.size)
         replacementPages.forEach { out.write(encodeOggPage(it)) }
 
         var seq = 1 + replacementPages.size
+        val remainingSegments = lastCommentPage.segmentLengths.drop(lastCommentSegment + 1)
+        if (remainingSegments.isNotEmpty()) {
+            val remainingPage =
+                lastCommentPage.copy(
+                    flags = lastCommentPage.flags and 0xFE,
+                    sequence = seq++,
+                    payload = lastCommentPage.payload.copyOfRange(commentBytes, lastCommentPage.payload.size),
+                    segmentLengths = remainingSegments,
+                )
+            out.write(encodeOggPage(remainingPage))
+        }
         for (i in (commentEndIdx + 1) until pages.size) {
             out.write(encodeOggPage(pages[i].copy(sequence = seq++)))
         }
@@ -250,11 +267,15 @@ internal object OggFlacId3TagWriter {
         val vendor = existing?.first?.ifBlank { "CLIBeats" } ?: "CLIBeats"
         val map = linkedMapOf<String, String>()
         existing?.second?.forEach { (k, v) -> map[k] = v }
+        if (includePictureBase64) {
+            map.keys.removeAll { "LYRICS" in it || it == "METADATA_BLOCK_PICTURE" }
+        }
         AudioTagWriter.cleanValue(meta.title)?.let { map["TITLE"] = it }
         AudioTagWriter.cleanValue(meta.artist)?.let { map["ARTIST"] = it }
         AudioTagWriter.cleanValue(meta.album)?.let { map["ALBUM"] = it }
         AudioTagWriter.cleanValue(meta.albumArtist ?: meta.artist)?.let { map["ALBUMARTIST"] = it }
         AudioTagWriter.cleanValue(meta.lyrics)?.let { map["LYRICS"] = it }
+        AudioTagWriter.cleanValue(meta.unsyncedLyrics)?.let { map["UNSYNCEDLYRICS"] = it }
         if (includePictureBase64) {
             meta.coverArt?.takeIf { it.isNotEmpty() }?.let { cover ->
                 val mime = AudioTagWriter.sniffImageMime(cover, meta.coverMimeType)
@@ -288,18 +309,39 @@ internal object OggFlacId3TagWriter {
         mimeType: String,
     ): ByteArray {
         val mimeBytes = mimeType.toByteArray(Charsets.US_ASCII)
+        val dimensions = if (mimeType == "image/jpeg") jpegDimensions(cover) else null
         val buf = ByteBuffer.allocate(32 + mimeBytes.size + cover.size)
         buf.putInt(3) // Front cover
         buf.putInt(mimeBytes.size)
         buf.put(mimeBytes)
         buf.putInt(0) // description
-        buf.putInt(0) // width
-        buf.putInt(0) // height
-        buf.putInt(0) // depth
+        buf.putInt(dimensions?.first ?: 0)
+        buf.putInt(dimensions?.second ?: 0)
+        buf.putInt(if (dimensions != null) 24 else 0)
         buf.putInt(0) // indexed colors
         buf.putInt(cover.size)
         buf.put(cover)
         return buf.array()
+    }
+
+    private fun jpegDimensions(bytes: ByteArray): Pair<Int, Int>? {
+        val jpeg = ByteBuffer.wrap(bytes)
+        var offset = 2
+        while (offset + 4 <= bytes.size && bytes[offset] == 0xFF.toByte()) {
+            while (offset + 4 <= bytes.size && bytes[offset + 1] == 0xFF.toByte()) offset++
+            if (offset + 4 > bytes.size) return null
+            val marker = bytes[offset + 1].toInt() and 0xFF
+            if (marker == 0xDA || marker == 0xD9) return null
+            val length = jpeg.getShort(offset + 2).toInt() and 0xFFFF
+            if (length < 2 || length > bytes.size - offset - 2) return null
+            if (marker in 0xC0..0xC2 && length >= 8) {
+                val height = jpeg.getShort(offset + 5).toInt() and 0xFFFF
+                val width = jpeg.getShort(offset + 7).toInt() and 0xFFFF
+                return width to height
+            }
+            offset += 2 + length
+        }
+        return null
     }
 
     // ── Ogg framing + CRC-32 (RFC 3533 polynomial 0x04C11DB7) ──
@@ -310,11 +352,13 @@ internal object OggFlacId3TagWriter {
         while (at < bytes.size) {
             if (at + 27 > bytes.size) return null
             if (String(bytes, at, 4, Charsets.ISO_8859_1) != "OggS") return null
-            val hdr = ByteBuffer.wrap(bytes, at, 27).order(ByteOrder.LITTLE_ENDIAN)
+            // Absolute reads index the whole array, so they need this page's offset (reading index 6, 14, 18 took
+            // the first page's values for every page: all audio pages lost their timing).
+            val hdr = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             val flags = bytes[at + 5].toInt() and 0xFF
-            val granule = hdr.getLong(6)
-            val serial = hdr.getInt(14)
-            val seq = hdr.getInt(18)
+            val granule = hdr.getLong(at + 6)
+            val serial = hdr.getInt(at + 14)
+            val seq = hdr.getInt(at + 18)
             val segCount = bytes[at + 26].toInt() and 0xFF
             if (at + 27 + segCount > bytes.size) return null
             val segs = List(segCount) { idx -> bytes[at + 27 + idx].toInt() and 0xFF }
@@ -360,7 +404,7 @@ internal object OggFlacId3TagWriter {
             result +=
                 OggPage(
                     flags = continued,
-                    granule = 0L,
+                    granule = if (segIdx + take == segments.size) 0L else -1L,
                     serial = serial,
                     sequence = seq++,
                     payload = packet.copyOfRange(byteOffset, byteOffset + payloadLen),
@@ -394,7 +438,8 @@ internal object OggFlacId3TagWriter {
         IntArray(256) { i ->
             var r = i shl 24
             repeat(8) {
-                r = if ((r and 0x80000000.toInt()) != 0) (r shl 1) xor 0x04C11DB7 else r shl 1
+                val shifted = r shl 1
+                r = if (r < 0) shifted xor 0x04C11DB7 else shifted
             }
             r
         }

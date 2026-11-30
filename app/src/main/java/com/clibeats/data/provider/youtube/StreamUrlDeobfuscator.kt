@@ -34,7 +34,6 @@ object StreamUrlDeobfuscator {
         streamingData: JsonElement,
         traceId: String,
         highQuality: Boolean = true,
-        preferMp4: Boolean = false,
     ): ExtractedStreamInfo? {
         val obj = runCatching { streamingData.jsonObject }.getOrNull() ?: return null
         val formats =
@@ -58,15 +57,7 @@ object StreamUrlDeobfuscator {
                     .thenBy { it.bitrateOrZero() }
                     .thenByDescending { it.stringField("mimeType").contains("mp4", ignoreCase = true) }
             }
-        val comparator =
-            if (preferMp4) {
-                compareByDescending<JsonElement> {
-                    it.stringField("mimeType").contains("mp4", ignoreCase = true)
-                }.then(bitrateComparator)
-            } else {
-                bitrateComparator
-            }
-        audio.sortedWith(comparator).forEach { format ->
+        audio.sortedWith(bitrateComparator).forEach { format ->
             deobfuscateStreamUrl(format, traceId)?.let { return it }
         }
         return null

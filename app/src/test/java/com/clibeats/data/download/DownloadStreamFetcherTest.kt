@@ -177,34 +177,44 @@ class DownloadStreamFetcherTest {
         }
 
     @Test
-    fun `resolveStreamUrl ignores cached WebM track URL and resolves m4a download stream`() =
+    fun `resolveStreamUrl asks for the best stream, not the track's own (maybe Data saver) one`() =
         runTest {
             val resolver: StreamResolver = mock()
             whenever(streamResolver.get()).thenReturn(resolver)
             val track =
                 Track(
-                    id = "yt:webm",
+                    id = "yt:song",
                     title = "Song",
                     artist = "Artist",
                     album = "Album",
                     durationMs = 120_000L,
                     artworkUrl = null,
-                    streamUrl = "https://rr1.googlevideo.com/videoplayback?mime=audio%2Fwebm&itag=251",
+                    // A low-bitrate stream picked for playback with Data saver on.
+                    streamUrl = "https://rr1.googlevideo.com/videoplayback?mime=audio%2Fwebm&itag=249",
                     providerId = "youtube_music",
                 )
             org.mockito.kotlin.whenever(
                 resolver.resolveForDownload(
-                    org.mockito.kotlin.eq(track),
+                    org.mockito.kotlin.eq(track.copy(streamUrl = null)),
                     org.mockito.kotlin.any(),
                     org.mockito.kotlin.eq(false),
                 ),
             ).thenReturn(
-                track.copy(streamUrl = "https://rr1.googlevideo.com/videoplayback?mime=audio%2Fmp4&itag=140"),
+                track.copy(streamUrl = "https://rr1.googlevideo.com/videoplayback?mime=audio%2Fwebm&itag=251"),
             )
 
             val fetcher = DownloadStreamFetcher(OkHttpClient(), streamResolver)
-            val resolved = fetcher.resolveStreamUrl(track, forceRefresh = false, preferMp4 = true)
+            val resolved = fetcher.resolveStreamUrl(track, forceRefresh = false)
 
-            assertThat(resolved).contains("mime=audio%2Fmp4")
+            assertThat(resolved).contains("itag=251")
         }
+
+    @Test
+    fun `Data saver streams are recognised so downloads fetch the best one`() {
+        assertThat(isLowQualityStream("https://rr1.googlevideo.com/videoplayback?itag=249&mime=audio%2Fwebm")).isTrue()
+        assertThat(isLowQualityStream("https://rr1.googlevideo.com/videoplayback?mime=audio%2Fwebm&itag=250")).isTrue()
+        assertThat(isLowQualityStream("https://rr1.googlevideo.com/videoplayback?itag=251&mime=audio%2Fwebm")).isFalse()
+        assertThat(isLowQualityStream("https://rr1.googlevideo.com/videoplayback?itag=140")).isFalse()
+        assertThat(isLowQualityStream("https://example.com/audio.webm")).isFalse()
+    }
 }

@@ -1,3 +1,35 @@
+# CLIBeats v2.10.5 — Release Notes
+
+**Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.5.apk` (verify with `SHA256SUMS.txt`)
+
+Downloads in the best quality, exported as proper `.opus` files, a stronger equalizer, new widget sizes, and fixes for freezes and slow downloads.
+
+## Downloads & export
+- **Always the best quality:** downloads use the highest-bitrate Opus stream, even with Data saver on. A song already streamed in full at high quality is copied from the cache instantly.
+- **Exports are standard `.opus` files:** the Opus audio is repackaged from WebM into Ogg without re-encoding. Each file carries the title, artist, album, album artist, lyrics and a JPEG cover, with a matching `.lrc` beside it when synced lyrics exist. Older non-Opus downloads are re-fetched in Opus on export when possible (the original is kept if that fails).
+- **Export copies, never moves:** songs stay downloaded in the app. "Move from cache" is gone (it could export half-cached songs).
+- **Faster downloads:** a song is marked done as soon as it's saved, without waiting for tags to be written.
+
+## Equalizer
+- **The 10-band EQ now processes the audio inside CLIBeats**, before the phone's own effects (Dolby and others), so the bands work on phones where they previously did nothing.
+
+## Home-screen widgets
+- **Five sizes:** 2×1 Mini and 2×2 Small join 4×1, 4×2 and 4×3. Frosted is the default style and Solid TUI is still available.
+- **Sharper waveform**, drawn at the widget's real width, and **tap-to-seek** on the 4×2 and 4×3 widgets.
+
+## Library
+- **Reorder your playlists:** Library → Your Playlists has a reorder button when you have two or more.
+
+## Backup
+- **History keeps the 5,000 most recent plays** (was 20,000), plus the last play of each older song so Library → Online is still complete after a restore.
+
+## Fixes
+- **No more freeze when Android Auto or another media app connects** to CLIBeats.
+- **Importing a large playlist (~300 songs) no longer freezes the app.**
+- Lighter widget updates at startup and while streaming.
+
+---
+
 # CLIBeats v2.10.4 — Release Notes
 
 **Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.4.apk` (verify with `SHA256SUMS.txt`)

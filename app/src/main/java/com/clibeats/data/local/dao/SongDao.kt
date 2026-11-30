@@ -7,6 +7,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import com.clibeats.data.local.entity.SongEntity
 import kotlinx.coroutines.flow.Flow
@@ -35,6 +36,12 @@ interface SongDao {
         id: String,
         artworkUrl: String,
     )
+
+    /** [fillMissingArtwork] for many songs in one transaction (one change for the screens watching songs). */
+    @Transaction
+    suspend fun fillMissingArtwork(covers: List<Pair<String, String>>) {
+        covers.forEach { (id, url) -> fillMissingArtwork(id, url) }
+    }
 
     /** Adds songs that aren't stored yet and leaves existing rows untouched. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)

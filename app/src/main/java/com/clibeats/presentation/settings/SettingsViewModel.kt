@@ -20,6 +20,7 @@ import com.clibeats.presentation.theme.Accent
 import com.clibeats.presentation.theme.AccentColor
 import com.clibeats.presentation.theme.CliBeatsThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -91,7 +92,8 @@ class SettingsViewModel
             _moveMessage.value = null
         }
 
-        fun moveDownloadsFromCache(
+        /** Copies downloaded songs (all, or [songId]) to [treeUri]; they stay downloaded in the app. */
+        fun exportDownloads(
             treeUri: Uri,
             songId: String? = null,
         ) {
@@ -100,42 +102,33 @@ class SettingsViewModel
             viewModelScope.launch {
                 _movingFromCache.value = true
                 _moveMessage.value = null
-                val result =
-                    runCatching {
-                        manager.moveDownloadsToFolder(treeUri, songId?.let(::setOf))
-                    }.getOrNull()
-                _movingFromCache.value = false
-                _moveMessage.value = formatMoveResult(result, emptyLabel = "No downloaded songs to move")
+                try {
+                    val result =
+                        manager.exportDownloadsToFolder(treeUri, songId?.let(::setOf)) { progress ->
+                            _moveMessage.value = progress
+                        }
+                    _moveMessage.value = formatExportResult(result)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    _moveMessage.value = "Export failed"
+                } finally {
+                    _movingFromCache.value = false
+                }
             }
         }
 
-        fun moveSongCacheToFolder(treeUri: Uri) {
-            val manager = downloadManager ?: return
-            if (_movingFromCache.value) return
-            viewModelScope.launch {
-                _movingFromCache.value = true
-                _moveMessage.value = null
-                val result =
-                    runCatching {
-                        manager.moveCachedSongsToFolder(treeUri)
-                    }.getOrNull()
-                _movingFromCache.value = false
-                _moveMessage.value = formatMoveResult(result, emptyLabel = "No full songs in streaming cache")
-            }
-        }
-
-        private fun formatMoveResult(
-            result: com.clibeats.data.download.MoveFromCacheResult?,
-            emptyLabel: String,
-        ): String =
+        private fun formatExportResult(result: com.clibeats.data.download.ExportResult?): String =
             when {
-                result == null -> "Move failed"
-                result.movedCount == 0 && result.failedCount == 0 -> emptyLabel
-                result.failedCount > 0 ->
-                    "Moved ${result.movedCount} song(s) to ${result.folderLabel}; ${result.failedCount} failed"
+                result == null -> "Export failed"
+                result.exportedCount == 0 && result.failedCount == 0 -> "No downloaded songs to export"
                 else ->
-                    "Moved ${result.movedCount} ${if (result.movedCount == 1) "song" else "songs"} " +
-                        "to ${result.folderLabel}"
+                    buildString {
+                        val songs = if (result.exportedCount == 1) "song" else "songs"
+                        append("Exported ${result.exportedCount} $songs to ${result.folderLabel}")
+                        if (result.redownloadedCount > 0) append(". ${result.redownloadedCount} re-downloaded in Opus")
+                        if (result.failedCount > 0) append(". ${result.failedCount} failed")
+                    }
             }
 
         val artworkCacheMb: StateFlow<Int> =
