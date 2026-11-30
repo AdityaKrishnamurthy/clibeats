@@ -78,7 +78,8 @@ class NewPipeExtractorResolver
         suspend fun resolveStream(
             rawId: String,
             traceId: String,
-            preferMp4: Boolean = false,
+            /** Downloads: the best stream even when Data saver is on. */
+            forceHighQuality: Boolean = false,
         ): ExtractedStreamInfo? =
             withContext(Dispatchers.IO) {
                 ensureInitialized()
@@ -94,15 +95,8 @@ class NewPipeExtractorResolver
                         return@withContext null
                     }
 
-                    val isHighQuality = appPreferences.highQualityStreaming.first()
-                    val candidatePool =
-                        if (preferMp4) {
-                            audioStreams.filter {
-                                it.format?.mimeType?.contains("mp4", ignoreCase = true) == true
-                            }.ifEmpty { audioStreams }
-                        } else {
-                            audioStreams
-                        }
+                    val isHighQuality = forceHighQuality || appPreferences.highQualityStreaming.first()
+                    val candidatePool = audioStreams
                     // High quality: highest bitrate. Data saver: lowest *known* bitrate (unknown is reported as <= 0).
                     val known = candidatePool.filter { it.averageBitrate > 0 }.ifEmpty { candidatePool }
                     val selectedStream =

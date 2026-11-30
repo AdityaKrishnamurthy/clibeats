@@ -91,7 +91,8 @@ class SettingsViewModel
             _moveMessage.value = null
         }
 
-        fun moveDownloadsFromCache(
+        /** Copies downloaded songs (all, or [songId]) to [treeUri]; they stay downloaded in the app. */
+        fun exportDownloads(
             treeUri: Uri,
             songId: String? = null,
         ) {
@@ -102,39 +103,21 @@ class SettingsViewModel
                 _moveMessage.value = null
                 val result =
                     runCatching {
-                        manager.moveDownloadsToFolder(treeUri, songId?.let(::setOf))
+                        manager.exportDownloadsToFolder(treeUri, songId?.let(::setOf))
                     }.getOrNull()
                 _movingFromCache.value = false
-                _moveMessage.value = formatMoveResult(result, emptyLabel = "No downloaded songs to move")
+                _moveMessage.value = formatExportResult(result)
             }
         }
 
-        fun moveSongCacheToFolder(treeUri: Uri) {
-            val manager = downloadManager ?: return
-            if (_movingFromCache.value) return
-            viewModelScope.launch {
-                _movingFromCache.value = true
-                _moveMessage.value = null
-                val result =
-                    runCatching {
-                        manager.moveCachedSongsToFolder(treeUri)
-                    }.getOrNull()
-                _movingFromCache.value = false
-                _moveMessage.value = formatMoveResult(result, emptyLabel = "No full songs in streaming cache")
-            }
-        }
-
-        private fun formatMoveResult(
-            result: com.clibeats.data.download.MoveFromCacheResult?,
-            emptyLabel: String,
-        ): String =
+        private fun formatExportResult(result: com.clibeats.data.download.ExportResult?): String =
             when {
-                result == null -> "Move failed"
-                result.movedCount == 0 && result.failedCount == 0 -> emptyLabel
+                result == null -> "Export failed"
+                result.exportedCount == 0 && result.failedCount == 0 -> "No downloaded songs to export"
                 result.failedCount > 0 ->
-                    "Moved ${result.movedCount} song(s) to ${result.folderLabel}; ${result.failedCount} failed"
+                    "Exported ${result.exportedCount} to ${result.folderLabel}; ${result.failedCount} failed"
                 else ->
-                    "Moved ${result.movedCount} ${if (result.movedCount == 1) "song" else "songs"} " +
+                    "Exported ${result.exportedCount} ${if (result.exportedCount == 1) "song" else "songs"} " +
                         "to ${result.folderLabel}"
             }
 

@@ -220,9 +220,8 @@ fun SettingsScreen(
                     )
                 }
                 when (target) {
-                    MoveTarget.AllDownloads -> viewModel.moveDownloadsFromCache(uri)
-                    is MoveTarget.SingleDownload -> viewModel.moveDownloadsFromCache(uri, target.songId)
-                    MoveTarget.SongCache -> viewModel.moveSongCacheToFolder(uri)
+                    MoveTarget.AllDownloads -> viewModel.exportDownloads(uri)
+                    is MoveTarget.SingleDownload -> viewModel.exportDownloads(uri, target.songId)
                 }
             }
         }
@@ -341,15 +340,6 @@ fun SettingsScreen(
                                         limit = viewModel.lyricsLimit,
                                         onClear = { confirmClearLyrics = true },
                                     ),
-                                moveCache =
-                                    MoveFromCacheUi(
-                                        isMoving = movingFromCache,
-                                        message = moveMessage,
-                                        onMoveAll = {
-                                            pendingMoveTarget = MoveTarget.SongCache
-                                            pickMoveFolder.launch(null)
-                                        },
-                                    ),
                             )
                         SettingsSection.BACKUP ->
                             BackupSettingsBlock(
@@ -394,8 +384,6 @@ private sealed interface MoveTarget {
     data object AllDownloads : MoveTarget
 
     data class SingleDownload(val songId: String) : MoveTarget
-
-    data object SongCache : MoveTarget
 }
 
 private fun localMusicSummary(

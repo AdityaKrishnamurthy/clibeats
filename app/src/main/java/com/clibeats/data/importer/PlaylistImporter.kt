@@ -277,7 +277,8 @@ class PlaylistImporter
             val tracks = matched.mapNotNull { it.match }
             songDao.insertAllIfAbsent(tracks.map { it.toEntity() })
             // Re-importing fills covers that an earlier import couldn't get; other details stay as they are.
-            tracks.forEach { t -> t.artworkUrl?.let { songDao.fillMissingArtwork(t.id, it) } }
+            // One transaction: 280 separate updates made every screen watching songs refresh 280 times.
+            songDao.fillMissingArtwork(tracks.mapNotNull { t -> t.artworkUrl?.let { t.id to it } })
             val mine =
                 playlistRepository.getAllPlaylistsAsFlow().first()
                     .filter { it.isOwned && !it.id.startsWith(LOCAL_FILE_PREFIX) }

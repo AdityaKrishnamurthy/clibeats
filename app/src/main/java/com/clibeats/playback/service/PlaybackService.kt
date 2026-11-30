@@ -358,9 +358,12 @@ class PlaybackService : MediaLibraryService() {
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<MediaItem>> {
             Log.i(TAG, "libraryRoot recent=${params?.isRecent} from ${browser.packageName}")
-            return afterRestore {
-                LibraryResult.ofItem(androidAutoBrowser.libraryRoot(params?.isRecent == true), params)
-            }
+            // Answered at once: older media browsers (Bluetooth, car units, launchers) ask for the root on the main
+            // thread and wait for it there, while afterRestore's work also runs on the main thread, so waiting for
+            // the queue here froze the app ("not responding"). The root needs nothing from the queue.
+            return Futures.immediateFuture(
+                LibraryResult.ofItem(androidAutoBrowser.libraryRoot(params?.isRecent == true), params),
+            )
         }
 
         override fun onGetChildren(

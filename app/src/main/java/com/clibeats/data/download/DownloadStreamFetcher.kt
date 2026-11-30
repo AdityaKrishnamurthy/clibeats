@@ -44,32 +44,30 @@ class DownloadStreamFetcher
         private val streamResolver: dagger.Lazy<StreamResolver>,
         private val mediaCaches: dagger.Lazy<MediaCaches>? = null,
     ) {
-        @Suppress("ReturnCount")
+        /**
+         * The stream to download: always the best one (Opus at the highest bitrate), even with Data saver on, so a
+         * download is never stuck at the lower quality used for streaming.
+         */
         suspend fun resolveStreamUrl(
             track: Track,
             forceRefresh: Boolean,
-            preferMp4: Boolean = true,
         ): String? {
+            // The link the song already has is reused (no extra lookup) unless it's a Data saver stream.
             if (!forceRefresh) {
                 track.streamUrl
-                    ?.takeIf {
-                        it.isNotBlank() &&
-                            !StreamResolver.isStreamExpired(it) &&
-                            (!preferMp4 || !isLikelyWebmStreamUrl(it))
-                    }
+                    ?.takeIf { it.isNotBlank() && !StreamResolver.isStreamExpired(it) && !isLowQualityStream(it) }
                     ?.let { return it }
             }
             val resolver = streamResolver.get()
-            if (preferMp4) {
-                val mp4Track =
-                    runCatching {
-                        resolver.resolveForDownload(track, forceRefresh = forceRefresh)
-                    }.getOrNull()
-                mp4Track?.streamUrl?.takeIf { it.isNotBlank() }?.let { return it }
-            }
-            return runCatching { resolver.resolve(track, forceRefresh = forceRefresh).streamUrl }
-                .getOrNull()
-                ?.takeIf { it.isNotBlank() }
+            val best =
+                runCatching { resolver.resolveForDownload(track.copy(streamUrl = null), forceRefresh = forceRefresh) }
+                    .getOrNull()
+                    ?.streamUrl
+                    ?.takeIf { it.isNotBlank() }
+            return best
+                ?: runCatching { resolver.resolve(track, forceRefresh = forceRefresh).streamUrl }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
         }
 
         fun invalidateStream(track: Track) {
@@ -77,21 +75,27 @@ class DownloadStreamFetcher
         }
 
         @Suppress("ReturnCount")
+        /**
+         * Copies a song that was streamed in full from the song cache: no second download. Only when the cached
+         * audio is high quality (a song streamed with Data saver on is downloaded again at the best quality).
+         */
         suspend fun copyFromSongCache(
             track: Track,
             target: File,
-            requireMp4: Boolean = false,
             onPercent: (Int) -> Unit,
         ): DownloadFormat? {
-            val cache = mediaCaches?.get()?.songCache ?: return null
+            val caches = mediaCaches?.get() ?: return null
+            val cache = caches.songCache
             val key = TrackUriResolver.placeholderUri(track).toString()
             val length = ContentMetadata.getContentLength(cache.getContentMetadata(key))
             if (length <= 0 || !cache.isCached(key, 0, length)) return null
+            val kbps = caches.cachedBitrateKbps(key, track.durationMs)
+            if (kbps != null && kbps < MIN_CACHED_KBPS) return null
             val progress = Progress(onPercent).apply { total = length }
             val source = CacheDataSource(cache, null)
             return try {
                 source.open(DataSpec.Builder().setUri(key).setKey(key).build())
-                streamCacheToFile(source, target, length, requireMp4, progress::add)
+                streamCacheToFile(source, target, length, progress::add)
             } finally {
                 runCatching { source.close() }
             }
@@ -466,7 +470,6 @@ private suspend fun streamCacheToFile(
     source: CacheDataSource,
     target: File,
     length: Long,
-    requireMp4: Boolean,
     onBytesRead: (Long) -> Unit,
 ): DownloadFormat? {
     val head = ByteArray(HEAD_SNIFF_BYTES)
@@ -483,12 +486,6 @@ private suspend fun streamCacheToFile(
                 System.arraycopy(buffer, 0, head, headSize, n)
                 headSize += n
             }
-            if (requireMp4 && written == 0L && headSize >= HEAD_SNIFF_BYTES) {
-                if (DownloadFormat.sniff(head, headSize).extension != "m4a") {
-                    target.delete()
-                    return null
-                }
-            }
             out.write(buffer, 0, read)
             written += read
             onBytesRead(read.toLong())
@@ -498,26 +495,21 @@ private suspend fun streamCacheToFile(
         target.delete()
         return null
     }
-    val sniffed = DownloadFormat.sniff(head, headSize)
-    return sniffed.takeUnless { requireMp4 && it.extension != "m4a" }
-        ?: run {
-            target.delete()
-            null
-        }
+    return DownloadFormat.sniff(head, headSize)
 }
 
 private const val CACHE_COPY_BUFFER_BYTES = 64 * 1024
 
-private fun isLikelyWebmStreamUrl(url: String): Boolean {
-    val lower = url.lowercase()
-    return lower.contains("mime=audio%2fwebm") ||
-        lower.contains("mime=audio/webm") ||
-        lower.contains("itag=249") ||
-        lower.contains("itag=250") ||
-        lower.contains("itag=251") ||
-        lower.substringBefore('?').endsWith(".webm") ||
-        lower.substringBefore('?').endsWith(".weba")
+/** YouTube's low-bitrate audio formats (what Data saver picks): a download never keeps one of these. */
+private val LOW_QUALITY_ITAGS = setOf("249", "250", "139", "599", "600")
+
+internal fun isLowQualityStream(url: String): Boolean {
+    val itag = Regex("[?&]itag=([0-9]+)").find(url)?.groupValues?.get(1) ?: return false
+    return itag in LOW_QUALITY_ITAGS
 }
+
+/** Below this a cached song was streamed with Data saver on; a download fetches the best stream instead. */
+private const val MIN_CACHED_KBPS = 100
 
 private const val HEAD_SNIFF_BYTES = 12
 

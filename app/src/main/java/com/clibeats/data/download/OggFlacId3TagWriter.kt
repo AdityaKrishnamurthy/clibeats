@@ -310,11 +310,13 @@ internal object OggFlacId3TagWriter {
         while (at < bytes.size) {
             if (at + 27 > bytes.size) return null
             if (String(bytes, at, 4, Charsets.ISO_8859_1) != "OggS") return null
-            val hdr = ByteBuffer.wrap(bytes, at, 27).order(ByteOrder.LITTLE_ENDIAN)
+            // Absolute reads index the whole array, so they need this page's offset (reading index 6, 14, 18 took
+            // the first page's values for every page: all audio pages lost their timing).
+            val hdr = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             val flags = bytes[at + 5].toInt() and 0xFF
-            val granule = hdr.getLong(6)
-            val serial = hdr.getInt(14)
-            val seq = hdr.getInt(18)
+            val granule = hdr.getLong(at + 6)
+            val serial = hdr.getInt(at + 14)
+            val seq = hdr.getInt(at + 18)
             val segCount = bytes[at + 26].toInt() and 0xFF
             if (at + 27 + segCount > bytes.size) return null
             val segs = List(segCount) { idx -> bytes[at + 27 + idx].toInt() and 0xFF }

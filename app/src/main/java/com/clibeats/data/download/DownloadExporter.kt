@@ -16,13 +16,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
-import androidx.media3.common.C
-import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.ContentMetadata
 import coil.ImageLoader
-import com.clibeats.data.cache.MediaCaches
-import com.clibeats.data.local.dao.SongDao
 import com.clibeats.data.lyrics.LrcFormatter
 import com.clibeats.data.lyrics.online.OnlineLyricsRepository
 import com.clibeats.data.lyrics.online.OnlineLyricsResult
@@ -44,10 +38,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.coroutineContext
 
-data class MoveFromCacheResult(
-    val movedCount: Int,
+data class ExportResult(
+    val exportedCount: Int,
     val failedCount: Int,
-    val skippedIncompleteCount: Int = 0,
     val folderLabel: String,
 )
 
@@ -57,9 +50,9 @@ data class ExportSpec(
 )
 
 /**
- * Compiles track metadata (title, artist, album, cover art, and lyrics) directly into exported
- * audio files from CLIBeats' private downloads storage or Media3 streaming cache before writing to
- * a user-selected SAF directory, removing internal copies only after verifying the written bytes.
+ * Exports downloaded songs to a folder the user picked, as normal music files with the title, artist, album, cover
+ * and lyrics inside (and an `.lrc` beside each). The audio is never re-encoded: Opus becomes a standard `.opus`
+ * file with the same packets, AAC stays `.m4a`. Exporting copies: the songs stay downloaded in the app.
  */
 @Singleton
 class DownloadExporter
@@ -67,177 +60,123 @@ class DownloadExporter
     constructor(
         @ApplicationContext private val context: Context,
         private val store: DownloadStore,
-        private val songDao: SongDao,
-        private val mediaCaches: dagger.Lazy<MediaCaches>? = null,
         private val onlineLyrics: dagger.Lazy<OnlineLyricsRepository>? = null,
         private val downloadCovers: DownloadCovers? = null,
         private val imageLoader: dagger.Lazy<ImageLoader>? = null,
         private val okHttpClient: OkHttpClient? = null,
     ) {
-        suspend fun moveDownloads(
+        suspend fun exportDownloads(
             treeUri: Uri,
             songIds: Set<String>? = null,
-            onTrackRemoved: suspend (String) -> Unit,
-        ): MoveFromCacheResult =
+        ): ExportResult =
             withContext(Dispatchers.IO) {
                 val items = store.exportableDownloads(songIds)
-                if (items.isEmpty()) {
-                    return@withContext MoveFromCacheResult(0, 0, 0, labelFor(treeUri))
-                }
+                if (items.isEmpty()) return@withContext ExportResult(0, 0, labelFor(treeUri))
                 val parentDocUri = parentDocumentUri(treeUri)
                 val existingNames = listChildNames(parentDocUri).toMutableSet()
-                var moved = 0
+                var exported = 0
                 var failed = 0
                 for (item in items) {
                     coroutineContext.ensureActive()
-                    val spec = resolveExportSpec(item.file, item.mimeType)
-                    val baseName = sanitizeBaseName(item.title, item.artist)
-                    val targetName = uniqueFileName(baseName, spec.extension, existingNames)
-                    val ok = exportDownloadWithMetadata(item, spec, parentDocUri, targetName)
-                    if (ok) {
-                        existingNames.add(targetName.lowercase())
-                        onTrackRemoved(item.songId)
-                        moved++
-                    } else {
+                    val prepared = prepareExportFile(item)
+                    if (prepared == null) {
                         failed++
+                        continue
+                    }
+                    val (file, spec) = prepared
+                    try {
+                        val baseName = sanitizeBaseName(item.title, item.artist)
+                        val targetName = uniqueFileName(baseName, spec.extension, existingNames)
+                        if (writeExport(item, file, spec, parentDocUri, targetName)) {
+                            existingNames.add(targetName.lowercase())
+                            exported++
+                        } else {
+                            failed++
+                        }
+                    } finally {
+                        file.delete()
                     }
                 }
-                MoveFromCacheResult(movedCount = moved, failedCount = failed, folderLabel = labelFor(treeUri))
+                ExportResult(exportedCount = exported, failedCount = failed, folderLabel = labelFor(treeUri))
             }
 
-        private suspend fun exportDownloadWithMetadata(
+        /**
+         * A temporary copy of the download, ready to export: Opus WebM turned into `.opus`, fragmented MP4 made
+         * standard, and the tags written in. Null when it can't be read.
+         */
+        private suspend fun prepareExportFile(item: ExportableDownload): Pair<File, ExportSpec>? {
+            var spec = resolveExportSpec(item.file, item.mimeType)
+            val temp = File(context.cacheDir, "export_dl_${System.nanoTime()}.${spec.extension}")
+            return try {
+                when (spec.extension) {
+                    "opus" -> {
+                        val bytes = item.file.readBytes()
+                        val ogg = if (isWebm(bytes)) WebmOpusRemuxer.remux(bytes) else bytes
+                        if (ogg != null) {
+                            temp.writeBytes(ogg)
+                        } else {
+                            // Not a WebM this can rewrap: export the original WebM (still the same Opus audio).
+                            item.file.copyTo(temp, overwrite = true)
+                            spec = ExportSpec(extension = "webm", mimeType = "audio/webm")
+                        }
+                    }
+                    "m4a" -> {
+                        item.file.copyTo(temp, overwrite = true)
+                        // Fragmented DASH MP4s (sidx/moof/mdat) break MP4 tag offsets; remux first.
+                        val remuxed = File(context.cacheDir, "remux_${System.nanoTime()}.m4a")
+                        if (Mp4FastStartRemuxer.remuxToStandardM4a(temp, remuxed)) {
+                            remuxed.copyTo(temp, overwrite = true)
+                        }
+                        remuxed.delete()
+                    }
+                    else -> item.file.copyTo(temp, overwrite = true)
+                }
+                compileMetadata(temp, item.toTrack())
+                temp to spec
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                temp.delete()
+                throw e
+            } catch (_: Exception) {
+                temp.delete()
+                null
+            }
+        }
+
+        private fun ExportableDownload.toTrack(): Track =
+            Track(
+                id = songId,
+                title = title,
+                artist = artist,
+                album = album,
+                durationMs = durationMs,
+                artworkUrl = artworkUrl,
+                streamUrl = null,
+                providerId = providerId,
+            )
+
+        /** Writes [file] into the folder, then an `.lrc` beside it so players that prefer sidecars get lyrics too. */
+        private suspend fun writeExport(
             item: ExportableDownload,
+            file: File,
             spec: ExportSpec,
             parentDocUri: Uri,
             targetName: String,
         ): Boolean {
-            val track =
-                Track(
-                    id = item.songId,
-                    title = item.title,
-                    artist = item.artist,
-                    album = item.album,
-                    durationMs = item.durationMs,
-                    artworkUrl = item.artworkUrl,
-                    streamUrl = null,
-                    providerId = item.providerId,
-                )
-            val tempFile = File(context.cacheDir, "export_dl_${System.nanoTime()}.${spec.extension}")
-            return try {
-                item.file.copyTo(tempFile, overwrite = true)
-                // Fragmented DASH MP4s (sidx/moof/mdat) break MP4 tag offsets; remux first.
-                if (spec.extension == "m4a") {
-                    val remuxed = File(context.cacheDir, "remux_${System.nanoTime()}.m4a")
-                    if (Mp4FastStartRemuxer.remuxToStandardM4a(tempFile, remuxed)) {
-                        remuxed.copyTo(tempFile, overwrite = true)
-                    }
-                    remuxed.delete()
-                }
-                compileMetadata(tempFile, track)
-                val ok = copyFileToTree(tempFile, parentDocUri, spec.mimeType, targetName)
-                // Sidecar .lrc so players that prefer sidecars pick up synced lyrics too.
-                if (ok) {
-                    val lrcText = resolveLyricsText(track)
-                    if (!lrcText.isNullOrBlank()) {
-                        val lrcName = targetName.substringBeforeLast('.') + ".lrc"
-                        val lrcFile = File(context.cacheDir, lrcName)
+            val ok = copyFileToTree(file, parentDocUri, spec.mimeType, targetName)
+            if (ok) {
+                val lrcText = resolveLyricsText(item.toTrack())
+                if (!lrcText.isNullOrBlank()) {
+                    val lrcName = targetName.substringBeforeLast('.') + ".lrc"
+                    val lrcFile = File(context.cacheDir, "export_${System.nanoTime()}.lrc")
+                    try {
                         lrcFile.writeText(lrcText, Charsets.UTF_8)
                         copyFileToTree(lrcFile, parentDocUri, "text/plain", lrcName)
+                    } finally {
                         lrcFile.delete()
                     }
                 }
-                ok
-            } catch (_: Exception) {
-                false
-            } finally {
-                tempFile.delete()
             }
-        }
-
-        suspend fun moveCachedSongs(treeUri: Uri): MoveFromCacheResult =
-            withContext(Dispatchers.IO) {
-                val caches = mediaCaches?.get() ?: return@withContext MoveFromCacheResult(0, 0, 0, labelFor(treeUri))
-                val cache = caches.songCache
-                val parentDocUri = parentDocumentUri(treeUri)
-                val existingNames = listChildNames(parentDocUri).toMutableSet()
-                var moved = 0
-                var failed = 0
-                var skipped = 0
-                for (key in cache.keys.toList()) {
-                    coroutineContext.ensureActive()
-                    when (exportCachedEntry(cache, key, parentDocUri, existingNames, moved + 1)) {
-                        CacheMoveOutcome.MOVED -> moved++
-                        CacheMoveOutcome.FAILED -> failed++
-                        CacheMoveOutcome.SKIPPED -> skipped++
-                    }
-                }
-                if (moved > 0) caches.refreshUsage()
-                MoveFromCacheResult(
-                    movedCount = moved,
-                    failedCount = failed,
-                    skippedIncompleteCount = skipped,
-                    folderLabel = labelFor(treeUri),
-                )
-            }
-
-        private suspend fun exportCachedEntry(
-            cache: androidx.media3.datasource.cache.SimpleCache,
-            key: String,
-            parentDocUri: Uri,
-            existingNames: MutableSet<String>,
-            fallbackIndex: Int,
-        ): CacheMoveOutcome {
-            val length = ContentMetadata.getContentLength(cache.getContentMetadata(key))
-            if (length <= 0L || !cache.isCached(key, 0L, length)) return CacheMoveOutcome.SKIPPED
-            val tempFile = File(context.cacheDir, "export_tmp_${System.nanoTime()}")
-            return try {
-                val format = copyCachedKeyToTemp(cache, key, length, tempFile) ?: return CacheMoveOutcome.SKIPPED
-                val songId = runCatching { Uri.parse(key).getQueryParameter("id") }.getOrNull()
-                val song = songId?.let { songDao.getById(it) }
-                val title = song?.title?.ifBlank { null } ?: "Cached_Track_$fallbackIndex"
-                val artist = song?.artist.orEmpty()
-                val track =
-                    Track(
-                        id = song?.id ?: songId ?: key,
-                        title = title,
-                        artist = artist,
-                        album = song?.album.orEmpty(),
-                        durationMs = song?.durationMs ?: 0L,
-                        artworkUrl = song?.artworkUrl,
-                        streamUrl = null,
-                        providerId = song?.providerId ?: "youtube_music",
-                    )
-                compileMetadata(tempFile, track)
-                val spec = resolveExportSpec(tempFile, format.mimeType, fallbackFormat = format)
-                val targetName = uniqueFileName(sanitizeBaseName(title, artist), spec.extension, existingNames)
-                if (copyFileToTree(tempFile, parentDocUri, spec.mimeType, targetName)) {
-                    existingNames.add(targetName.lowercase())
-                    runCatching { cache.removeResource(key) }
-                    CacheMoveOutcome.MOVED
-                } else {
-                    CacheMoveOutcome.FAILED
-                }
-            } finally {
-                tempFile.delete()
-            }
-        }
-
-        /**
-         * Embeds title, artist, album, cover art and lyrics directly into a downloaded audio file
-         * so that external players (VLC, etc.) show the full metadata instead of "Unknown Artist".
-         * Returns true when at least one tag was written.
-         */
-        suspend fun embedMetadataIntoFile(
-            targetFile: File,
-            track: Track,
-        ): Boolean {
-            if (!targetFile.isFile || targetFile.length() <= 0L) return false
-            return runCatching {
-                Mp4FastStartRemuxer.remuxIfFragmented(targetFile)
-                val meta = buildExportMetadata(track)
-                if (!meta.hasAnyTag()) return false
-                AudioTagWriter.write(targetFile, meta)
-            }.getOrDefault(false)
+            return ok
         }
 
         private suspend fun compileMetadata(
@@ -323,58 +262,6 @@ class DownloadExporter
         private fun normalizeCoverBytes(rawBytes: ByteArray): ByteArray? =
             DownloadCovers.transcodeToBaselineJpeg(rawBytes)
                 ?: rawBytes.takeUnless { AudioTagWriter.isWebp(it) }
-
-        private enum class CacheMoveOutcome { MOVED, FAILED, SKIPPED }
-
-        private suspend fun copyCachedKeyToTemp(
-            cache: androidx.media3.datasource.cache.SimpleCache,
-            key: String,
-            expectedLength: Long,
-            tempFile: File,
-        ): DownloadFormat? {
-            val source = CacheDataSource(cache, null)
-            val head = ByteArray(SNIFF_BYTES)
-            return try {
-                source.open(DataSpec.Builder().setUri(key).setKey(key).build())
-                val (written, headSize) = streamCacheToFile(source, tempFile, head)
-                if (written != expectedLength || written <= 0L) {
-                    tempFile.delete()
-                    null
-                } else {
-                    DownloadFormat.sniff(head, headSize)
-                }
-            } catch (_: Exception) {
-                tempFile.delete()
-                null
-            } finally {
-                runCatching { source.close() }
-            }
-        }
-
-        private suspend fun streamCacheToFile(
-            source: CacheDataSource,
-            tempFile: File,
-            head: ByteArray,
-        ): Pair<Long, Int> {
-            val buffer = ByteArray(BUFFER_SIZE)
-            var headSize = 0
-            var written = 0L
-            tempFile.outputStream().use { out ->
-                while (true) {
-                    coroutineContext.ensureActive()
-                    val read = source.read(buffer, 0, buffer.size)
-                    if (read == C.RESULT_END_OF_INPUT) break
-                    if (headSize < SNIFF_BYTES) {
-                        val n = minOf(read, SNIFF_BYTES - headSize)
-                        System.arraycopy(buffer, 0, head, headSize, n)
-                        headSize += n
-                    }
-                    out.write(buffer, 0, read)
-                    written += read
-                }
-            }
-            return written to headSize
-        }
 
         private fun copyFileToTree(
             sourceFile: File,
@@ -523,17 +410,13 @@ class DownloadExporter
                     fallbackFormat
                         ?: storedMimeType?.takeIf { it.isNotBlank() }?.let { DownloadFormat.from(it, file.name) }
                         ?: sniffOrFromFile(file)
-                val ext =
-                    when (resolved.extension) {
-                        // YouTube's Opus streams are WebM/Matroska containers. Audio-only Matroska is .mka:
-                        // music players and Android's media scanner treat it as audio, unlike .webm (video)
-                        // and .weba (not recognised by most players, which made exports look like "no audio").
-                        "webm" -> "mka"
-                        else -> resolved.extension
-                    }
-                val mime =
-                    if (ext == "mka") "audio/x-matroska" else resolved.mimeType
-                return ExportSpec(extension = ext, mimeType = mime)
+                // YouTube's Opus comes in WebM; it's exported as a standard Ogg Opus `.opus` (same audio packets),
+                // the format music players, tag readers and Android's media scanner all know.
+                return if (resolved.extension == "webm") {
+                    ExportSpec(extension = "opus", mimeType = "audio/ogg")
+                } else {
+                    ExportSpec(extension = resolved.extension, mimeType = resolved.mimeType)
+                }
             }
 
             private fun sniffOrFromFile(file: File): DownloadFormat {
@@ -547,5 +430,10 @@ class DownloadExporter
                     }.getOrNull()
                 return sniffed ?: DownloadFormat.from(null, file.name)
             }
+
+            private fun isWebm(bytes: ByteArray): Boolean =
+                bytes.size >= WEBM_MAGIC.size && WEBM_MAGIC.indices.all { bytes[it] == WEBM_MAGIC[it] }
+
+            private val WEBM_MAGIC = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte())
         }
     }
