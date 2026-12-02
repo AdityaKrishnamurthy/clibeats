@@ -1,3 +1,74 @@
+# CLIBeats v2.11.0 — Release Notes
+
+**Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.11.0.apk` (verify with `SHA256SUMS.txt`)
+
+Choose where your lyrics come from, pick your own fonts, set streaming quality for Wi-Fi and mobile data, and see exactly what CLIBeats stores on your phone.
+
+## Highlights
+- 🎤 **Pick the lyrics source** for any song, and see which services have lyrics for it.
+- 🔤 **Fonts:** a new Now Playing title font (Space Grotesk), plus any font on your phone or your own `.ttf` / `.otf`.
+- 📶 **Streaming quality** for Wi-Fi and mobile data: High (default), Auto or Low.
+- 💾 **Storage & cache** now matches Android's App info and shows what you can clear.
+- 🌊 **Waveform colours** and an optional "hide buttons while seeking".
+- ↕️ **Reorder playlists only when you want to**, with a REORDER button.
+
+## Lyrics
+- **Choose the source:** tap the label at the top left of the lyrics (e.g. `SYLLABLE · APPLE ▾`). Every service is listed with a dot:
+  - 🟢 has lyrics (and says whether they're syllable, line or plain)
+  - ⚪ has none
+  - 🔴 couldn't be reached
+- Your pick is remembered for that song. **Auto** goes back to the best match. The version Auto picked is kept, so it comes back straight away, even offline or when a service is down.
+- More songs get syllable sync: titles with a `[From …]` or `(From "…")` tag are also searched without it.
+
+## Now Playing
+- **New title font: Space Grotesk.** Clean and easy to read, and it still fits the terminal look. The artist stays in JetBrains Mono.
+- **Waveform colour:** White (default), Soft, Accent or Grey, in **Settings → Appearance → Waveform**.
+- **Hide buttons while seeking:** optional, off by default. When on, play, skip, shuffle and repeat fade out while you drag the waveform.
+- The quality pill shows **`HI-RES LOSSLESS`** for 24-bit and above, and `LOSSLESS` for 16-bit.
+
+## Fonts
+- Choose the font for the **lyrics** and for the **Now Playing title and artist**:
+  - built in: Poppins (lyrics default), Space Grotesk (title default), JetBrains Mono
+  - your phone's own font, or any font installed on the phone
+  - your own `.ttf` / `.otf` file
+- **Size sliders:** lyrics 70–160%, Now Playing title 80–140%, with live previews.
+- Fonts on your phone are used where they are, so the app doesn't grow.
+
+## Streaming quality
+- New page **Settings → Streaming quality**, set separately for **Wi-Fi** and **mobile data**:
+  - **High** (default): the best stream (about 160 kbps)
+  - **Auto:** High on a fast connection, medium (about 128 kbps) or Low when slower, Low with Data Saver on mobile data
+  - **Low:** the smallest stream, uses the least data
+- Changes apply from the next song. Downloads are always the best quality.
+- Switching quality never replays a song at its old quality.
+
+## Storage & cache
+- **The total matches Android's App info → Storage.** A bar splits it into what **can be cleared** and what's **kept**.
+- **Can be cleared:** songs cache, cover art cache, local song covers, saved lyrics, temporary files.
+- **Kept:** downloads, library and settings, and the app itself.
+- Rows that don't apply to you are hidden (no local music, no downloads, nothing to clear).
+- **Local song covers take far less space:** they're stored at 1000 px instead of full size, and covers of removed songs are deleted.
+
+## Playlists
+- **REORDER** sits next to Play and Shuffle. Tap it to show the drag handles, move songs, then tap **DONE**. It's in your playlists and Favorites. Most Played and Downloaded keep their order.
+- Play, Shuffle and Reorder have proper icons. The shuffle symbol used to show as a stray mark.
+- **Local playlists** (M3U/PLS) can be reordered too.
+- **Clear all** stays in Favorites and Most Played.
+
+## Settings
+- **Appearance** now groups Theme, Widgets, Fonts and Waveform, and sits at the top.
+- Descriptions fit on one line and never break mid-sentence.
+
+## Fixes
+- Choosing **Auto** after picking a line-synced source no longer leaves you stuck on line sync. The syllable version comes back.
+- Translations of a previously picked lyrics version can no longer overwrite the current one.
+- Reordering Your Playlists no longer resets the order of local playlists.
+- **Faster play after reopening the app:** the paused song gets its stream ready in the background.
+- A stream error while paused no longer starts the music by itself.
+- Settings → Storage counted lyrics, covers and app files incorrectly. The totals are now accurate.
+
+---
+
 # CLIBeats v2.10.6 — Release Notes
 
 **Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.10.6.apk` (verify with `SHA256SUMS.txt`)
