@@ -251,6 +251,7 @@ fun SettingsScreen(
     val lastBackupAt by viewModel.lastBackupAt.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.refreshLastBackup() }
     val gesturesViewModel: GesturesViewModel = hiltViewModel()
+    val fontsViewModel: FontsViewModel = hiltViewModel()
     val gestures by gesturesViewModel.gestures.collectAsStateWithLifecycle()
 
     // The main list, or one section's page over it. Back (or tapping Settings again) returns to the list.
@@ -317,7 +318,7 @@ fun SettingsScreen(
                             .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 ) {
                     when (shown) {
-                        SettingsSection.APPEARANCE ->
+                        SettingsSection.APPEARANCE -> {
                             ThemeSettingsBlock(
                                 uiState = uiState,
                                 palette = themePalette,
@@ -328,6 +329,9 @@ fun SettingsScreen(
                                 onWidgetStyleChange = viewModel::setWidgetStyle,
                                 onWidgetOpacityChange = viewModel::setWidgetOpacityPercent,
                             )
+                            Spacer(Modifier.height(12.dp))
+                            FontsSettingsBlock(fontsViewModel)
+                        }
                         SettingsSection.LOCAL_MUSIC ->
                             LocalLibrarySettingsBlock(
                                 localFolders = localFolders,

@@ -82,6 +82,7 @@ import com.clibeats.domain.model.PlaybackState
 import com.clibeats.presentation.theme.CliBeatsTextPrimary
 import com.clibeats.presentation.theme.CliBeatsTextSecondary
 import com.clibeats.presentation.theme.LocalAccentColor
+import com.clibeats.presentation.theme.LocalLyricsTypography
 import com.clibeats.presentation.theme.PoppinsFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
@@ -410,14 +411,27 @@ private fun activeIndex(
     return found
 }
 
+/** A lyrics text style in the font and size picked in Settings → Fonts (Poppins at normal size by default). */
+@Composable
+private fun lyricsText(
+    base: TextStyle,
+    weight: FontWeight,
+    size: Float,
+    lineHeight: Float,
+    letterSpacing: Float = 0f,
+): TextStyle {
+    val picked = LocalLyricsTypography.current
+    return base.copy(
+        fontFamily = picked.family ?: PoppinsFamily,
+        fontWeight = weight,
+        fontSize = (size * picked.scale).sp,
+        lineHeight = (lineHeight * picked.scale).sp,
+        letterSpacing = letterSpacing.sp,
+    )
+}
+
 private val lyricStyle: TextStyle
-    @Composable get() =
-        MaterialTheme.typography.headlineSmall.copy(
-            fontFamily = PoppinsFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 28.sp,
-            lineHeight = 36.sp,
-        )
+    @Composable get() = lyricsText(MaterialTheme.typography.headlineSmall, FontWeight.Bold, 28f, 36f)
 
 @Suppress("LongParameterList", "LongMethod")
 @Composable
@@ -570,24 +584,10 @@ private fun SyncedPronunciation(
 }
 
 private val pronunciationStyle: TextStyle
-    @Composable get() =
-        MaterialTheme.typography.titleMedium.copy(
-            fontFamily = PoppinsFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 18.sp,
-            lineHeight = 25.sp,
-            letterSpacing = 0.2.sp,
-        )
+    @Composable get() = lyricsText(MaterialTheme.typography.titleMedium, FontWeight.SemiBold, 18f, 25f, 0.2f)
 
 private val translationStyle: TextStyle
-    @Composable get() =
-        MaterialTheme.typography.titleMedium.copy(
-            fontFamily = PoppinsFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 16.sp,
-            lineHeight = 23.sp,
-            letterSpacing = 0.1.sp,
-        )
+    @Composable get() = lyricsText(MaterialTheme.typography.titleMedium, FontWeight.Medium, 16f, 23f, 0.1f)
 
 /** How much of [line] has been sung by [positionMs], by characters (0..1). */
 private fun sungFraction(
@@ -702,13 +702,7 @@ private fun PlainLyrics(
     extras: LyricsExtras,
 ) {
     val lines = remember(lyrics.text) { lyrics.text.lines() }
-    val lineStyle =
-        MaterialTheme.typography.titleMedium.copy(
-            fontFamily = PoppinsFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 20.sp,
-            lineHeight = 30.sp,
-        )
+    val lineStyle = lyricsText(MaterialTheme.typography.titleMedium, FontWeight.SemiBold, 20f, 30f)
     LazyColumn(
         modifier = Modifier.fillMaxSize().fadingEdges(),
         contentPadding = PaddingValues(vertical = 24.dp),

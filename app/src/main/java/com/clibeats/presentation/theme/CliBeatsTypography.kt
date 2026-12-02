@@ -32,6 +32,12 @@ val PoppinsFamily =
     )
 
 /**
+ * Space Grotesk (SIL Open Font License, docs/licenses/SpaceGrotesk-OFL.txt) for the song title on Now Playing:
+ * a clean sans drawn from the Space Mono terminal font, so it reads easily and still fits the CLI look.
+ */
+val SpaceGroteskFamily = FontFamily(Font(R.font.space_grotesk_medium, FontWeight.Medium))
+
+/**
  * Complete Material3 typography scale locked to [JetBrainsMonoFamily] so every role
  * (including display, headline, titleSmall, and bodySmall) preserves the terminal aesthetic.
  */

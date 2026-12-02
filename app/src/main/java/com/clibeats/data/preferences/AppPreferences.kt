@@ -67,6 +67,10 @@ class AppPreferences
             val GESTURE_NP_DOWN = booleanPreferencesKey("gesture_now_playing_down")
             val GESTURE_NP_UP = booleanPreferencesKey("gesture_now_playing_up")
             val LYRICS_PRONOUNCE = booleanPreferencesKey("lyrics_pronounce")
+            val LYRICS_FONT = stringPreferencesKey("lyrics_font")
+            val LYRICS_FONT_SCALE = floatPreferencesKey("lyrics_font_scale")
+            val NOW_PLAYING_FONT = stringPreferencesKey("now_playing_font")
+            val NOW_PLAYING_FONT_SCALE = floatPreferencesKey("now_playing_font_scale")
             val HOME_VIEW = stringPreferencesKey("home_view")
             val AUTO_QUEUE_RELATED = booleanPreferencesKey("auto_queue_related")
             val AUTOPLAY_ENABLED = booleanPreferencesKey("autoplay_enabled")
@@ -562,6 +566,34 @@ class AppPreferences
 
         suspend fun setLyricsPronounce(on: Boolean) {
             dataStore.edit { it[Keys.LYRICS_PRONOUNCE] = on }
+        }
+
+        /** The lyrics font, as [com.clibeats.presentation.theme.FontChoice.stored]; null is the default (Poppins). */
+        val lyricsFont: Flow<String?> = dataStore.data.map { it[Keys.LYRICS_FONT] }
+
+        suspend fun setLyricsFont(stored: String) {
+            dataStore.edit { it[Keys.LYRICS_FONT] = stored }
+        }
+
+        /** Lyrics text size, as a share of the normal size (1 = normal). */
+        val lyricsFontScale: Flow<Float> = dataStore.data.map { it[Keys.LYRICS_FONT_SCALE] ?: 1f }
+
+        suspend fun setLyricsFontScale(scale: Float) {
+            dataStore.edit { it[Keys.LYRICS_FONT_SCALE] = scale }
+        }
+
+        /** The font of the song title and artist on Now Playing; null is the default. */
+        val nowPlayingFont: Flow<String?> = dataStore.data.map { it[Keys.NOW_PLAYING_FONT] }
+
+        suspend fun setNowPlayingFont(stored: String) {
+            dataStore.edit { it[Keys.NOW_PLAYING_FONT] = stored }
+        }
+
+        /** Size of the title and artist on Now Playing, as a share of the normal size (1 = normal). */
+        val nowPlayingFontScale: Flow<Float> = dataStore.data.map { it[Keys.NOW_PLAYING_FONT_SCALE] ?: 1f }
+
+        suspend fun setNowPlayingFontScale(scale: Float) {
+            dataStore.edit { it[Keys.NOW_PLAYING_FONT_SCALE] = scale }
         }
 
         /** Library Artists / Albums layout (a PlaylistViewMode name); null = default. */

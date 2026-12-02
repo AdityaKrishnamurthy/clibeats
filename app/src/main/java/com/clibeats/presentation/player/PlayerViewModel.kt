@@ -115,6 +115,20 @@ class PlayerViewModel
         val showPronunciation: StateFlow<Boolean> =
             (appPreferences?.lyricsPronounce ?: flowOf(false)).stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+        /** Lyrics font (Settings → Fonts), as stored; null is the default. */
+        val lyricsFont: StateFlow<String?> =
+            (appPreferences?.lyricsFont ?: flowOf(null)).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+        val lyricsFontScale: StateFlow<Float> =
+            (appPreferences?.lyricsFontScale ?: flowOf(1f)).stateIn(viewModelScope, SharingStarted.Eagerly, 1f)
+
+        /** Font of the title and artist on Now Playing (Settings → Fonts); null is the default. */
+        val nowPlayingFont: StateFlow<String?> =
+            (appPreferences?.nowPlayingFont ?: flowOf(null)).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+        val nowPlayingFontScale: StateFlow<Float> =
+            (appPreferences?.nowPlayingFontScale ?: flowOf(1f)).stateIn(viewModelScope, SharingStarted.Eagerly, 1f)
+
         fun setShowTranslation(on: Boolean) {
             viewModelScope.launch { appPreferences?.setLyricsTranslate(on) }
         }
