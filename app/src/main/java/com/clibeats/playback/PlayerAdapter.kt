@@ -265,7 +265,21 @@ class PlayerAdapter
             repeatMode: RepeatMode = RepeatMode.OFF,
             shuffleEnabled: Boolean = false,
             radioIds: Set<String> = emptySet(),
-        ) = queueExecutor.restoreQueue(tracks, startIndex, positionMs, repeatMode, shuffleEnabled, radioIds)
+        ) {
+            queueExecutor.restoreQueue(tracks, startIndex, positionMs, repeatMode, shuffleEnabled, radioIds)
+            warmCurrent()
+        }
+
+        /**
+         * Fetches the restored song's stream link in the background, so the first tap on play only has to start
+         * the audio (finding the link can take a few seconds when YouTube's quick method is refused).
+         */
+        private fun warmCurrent() {
+            val track = queueController.getOrNull(player.currentMediaItemIndex) ?: return
+            if (downloadedFiles.containsKey(track.id)) return
+            val fresh = track.copy(streamUrl = null)
+            scope.launch(Dispatchers.IO) { runCatching { streamResolver.warmTracks(listOf(fresh), 1) } }
+        }
 
         fun play() {
             if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
@@ -373,9 +387,11 @@ class PlayerAdapter
                 val fresh = track.copy(streamUrl = track.streamUrl?.takeUnless { it.startsWith("http") })
                 queueController.replaceTrackAt(index, fresh)
                 player.replaceMediaItem(index, fresh.toMediaItem())
+                // Keep playing only if it was playing: an error while paused must not start the music.
+                val playWhenReady = player.playWhenReady
                 player.seekTo(index, position)
                 player.prepare()
-                player.play()
+                player.playWhenReady = playWhenReady
                 true
             }
 
