@@ -24,20 +24,27 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Abc
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -78,10 +85,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.clibeats.domain.model.LyricLine
 import com.clibeats.domain.model.Lyrics
+import com.clibeats.domain.model.LyricsProvider
 import com.clibeats.domain.model.PlaybackState
+import com.clibeats.domain.model.SourceStatus
 import com.clibeats.presentation.theme.CliBeatsTextPrimary
 import com.clibeats.presentation.theme.CliBeatsTextSecondary
 import com.clibeats.presentation.theme.LocalAccentColor
+import com.clibeats.presentation.theme.LocalLyricsTypography
 import com.clibeats.presentation.theme.PoppinsFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
@@ -97,6 +107,15 @@ internal class LyricsExtras(
 ) {
     val showsAny get() = showTranslation || showPronunciation
 }
+
+/** The source list in the lyrics toolbar (online songs only). */
+internal class LyricsSourceMenu(
+    /** Each service's answer for the playing song; null until the list is first opened. */
+    val sources: LyricsSources?,
+    val onOpen: () -> Unit,
+    /** A service to use for this song, or null for the automatic pick. */
+    val onPick: (LyricsProvider?) -> Unit,
+)
 
 /**
  * The lyrics area of Now Playing.
@@ -121,9 +140,10 @@ internal fun LyricsPanel(
     positionTicks: State<Long>,
     extras: LyricsExtras,
     modifier: Modifier = Modifier,
+    sourceMenu: LyricsSourceMenu? = null,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        if (state is LyricsState.Loaded) LyricsToolbar(state, extras)
+        if (state is LyricsState.Loaded) LyricsToolbar(state, extras, sourceMenu)
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (state) {
                 LyricsState.Idle, LyricsState.Loading ->
@@ -159,31 +179,34 @@ internal fun LyricsPanel(
 private fun LyricsToolbar(
     state: LyricsState.Loaded,
     extras: LyricsExtras,
+    sourceMenu: LyricsSourceMenu?,
 ) {
     val lyrics = state.lyrics
-    val timing =
-        when {
-            lyrics is Lyrics.Synced && lyrics.hasWordTiming -> "SYLLABLE"
-            lyrics is Lyrics.Synced -> "LINE SYNCED"
-            else -> "PLAIN"
-        }
+    val timing = timingLabel(lyrics)
     // "LyricsPlus · Apple" → "APPLE": where the timing really comes from, short enough to never reach the buttons.
     val origin = (lyrics.source ?: "from file").substringAfterLast(" · ").uppercase()
     val label = "$timing · $origin"
     val buttons = if (state.canPronounce) 2 else 1
     Box(modifier = Modifier.fillMaxWidth().height(TOGGLE_SIZE + 6.dp).padding(bottom = 6.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = CliBeatsTextSecondary,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+        Box(
             modifier =
                 Modifier
                     .align(Alignment.CenterStart)
                     .padding(end = (TOGGLE_SIZE + 8.dp) * buttons + 22.dp),
-        )
+        ) {
+            if (sourceMenu == null) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CliBeatsTextSecondary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                SourceButton(label = label, current = lyrics, menu = sourceMenu)
+            }
+        }
         Row(
             modifier = Modifier.align(Alignment.CenterEnd),
             verticalAlignment = Alignment.CenterVertically,
@@ -193,6 +216,169 @@ private fun LyricsToolbar(
         }
     }
 }
+
+/** The timing and source, with a small arrow: opens the list of lyrics services to pick from. */
+@Composable
+private fun SourceButton(
+    label: String,
+    current: Lyrics,
+    menu: LyricsSourceMenu,
+) {
+    var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(6.dp)
+    Box {
+        Row(
+            modifier =
+                Modifier
+                    .clip(shape)
+                    .background(Color.Black.copy(alpha = 0.22f))
+                    .border(1.dp, CliBeatsTextPrimary.copy(alpha = 0.22f), shape)
+                    .clickable(role = Role.Button, onClickLabel = "Choose lyrics source") {
+                        menu.onOpen()
+                        open = true
+                    }.padding(start = 8.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (current.pickedByUser) {
+                Box(Modifier.size(5.dp).background(LocalAccentColor.current, CircleShape))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = CliBeatsTextSecondary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(
+                imageVector = Icons.Outlined.ArrowDropDown,
+                contentDescription = null,
+                tint = CliBeatsTextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        SourceMenu(open = open, current = current, menu = menu, onDismiss = { open = false })
+    }
+}
+
+/**
+ * The lyrics services, each with a dot: green when it has lyrics for this song (with how they're timed),
+ * hollow when it has none, red when it couldn't be reached, and a spinner while it's still answering.
+ */
+@Composable
+private fun SourceMenu(
+    open: Boolean,
+    current: Lyrics,
+    menu: LyricsSourceMenu,
+    onDismiss: () -> Unit,
+) {
+    val accent = readableAccent(LocalAccentColor.current)
+    val shownProvider = LyricsProvider.of(current)
+    DropdownMenu(
+        expanded = open,
+        onDismissRequest = onDismiss,
+        modifier = Modifier.border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(4.dp)),
+    ) {
+        Text(
+            text = "> lyrics --source",
+            style = MaterialTheme.typography.labelSmall,
+            color = accent,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+        )
+        SourceRow(
+            title = "Auto",
+            detail = "best match",
+            dot = null,
+            selected = !current.pickedByUser,
+            enabled = true,
+            accent = accent,
+            onClick = {
+                onDismiss()
+                if (current.pickedByUser) menu.onPick(null)
+            },
+        )
+        LyricsProvider.entries.forEach { provider ->
+            val status = menu.sources?.statuses?.get(provider) ?: SourceStatus.Searching
+            val found = (status as? SourceStatus.Found)?.lyrics
+            SourceRow(
+                title = found?.source ?: provider.label,
+                detail =
+                    when (status) {
+                        is SourceStatus.Found -> timingLabel(status.lyrics).lowercase()
+                        SourceStatus.Missing -> "none"
+                        SourceStatus.Unreachable -> "offline"
+                        SourceStatus.Searching -> "searching…"
+                    },
+                dot = status,
+                selected = current.pickedByUser && provider == shownProvider,
+                enabled = found != null,
+                accent = accent,
+                onClick = {
+                    onDismiss()
+                    menu.onPick(provider)
+                },
+            )
+        }
+    }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun SourceRow(
+    title: String,
+    detail: String,
+    dot: SourceStatus?,
+    selected: Boolean,
+    enabled: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        enabled = enabled,
+        onClick = onClick,
+        leadingIcon = {
+            Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
+                when (dot) {
+                    null -> Unit
+                    SourceStatus.Searching ->
+                        CircularProgressIndicator(modifier = Modifier.size(10.dp), strokeWidth = 1.5.dp, color = accent)
+                    is SourceStatus.Found -> Box(Modifier.size(8.dp).background(SOURCE_FOUND, CircleShape))
+                    SourceStatus.Missing ->
+                        Box(Modifier.size(8.dp).border(1.dp, CliBeatsTextSecondary.copy(alpha = 0.6f), CircleShape))
+                    SourceStatus.Unreachable -> Box(Modifier.size(8.dp).background(SOURCE_OFFLINE, CircleShape))
+                }
+            }
+        },
+        trailingIcon = {
+            if (selected) Icon(Icons.Outlined.Check, contentDescription = "In use", tint = accent)
+        },
+        text = {
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (enabled) CliBeatsTextPrimary else CliBeatsTextSecondary.copy(alpha = 0.6f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CliBeatsTextSecondary.copy(alpha = if (enabled) 1f else 0.6f),
+                )
+            }
+        },
+    )
+}
+
+private fun timingLabel(lyrics: Lyrics): String =
+    when {
+        lyrics is Lyrics.Synced && lyrics.hasWordTiming -> "SYLLABLE"
+        lyrics is Lyrics.Synced -> "LINE SYNCED"
+        else -> "PLAIN"
+    }
 
 @Composable
 private fun ToolbarButtons(
@@ -410,14 +596,27 @@ private fun activeIndex(
     return found
 }
 
+/** A lyrics text style in the font and size picked in Settings → Fonts (Poppins at normal size by default). */
+@Composable
+private fun lyricsText(
+    base: TextStyle,
+    weight: FontWeight,
+    size: Float,
+    lineHeight: Float,
+    letterSpacing: Float = 0f,
+): TextStyle {
+    val picked = LocalLyricsTypography.current
+    return base.copy(
+        fontFamily = picked.family ?: PoppinsFamily,
+        fontWeight = weight,
+        fontSize = (size * picked.scale).sp,
+        lineHeight = (lineHeight * picked.scale).sp,
+        letterSpacing = letterSpacing.sp,
+    )
+}
+
 private val lyricStyle: TextStyle
-    @Composable get() =
-        MaterialTheme.typography.headlineSmall.copy(
-            fontFamily = PoppinsFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 28.sp,
-            lineHeight = 36.sp,
-        )
+    @Composable get() = lyricsText(MaterialTheme.typography.headlineSmall, FontWeight.Bold, 28f, 36f)
 
 @Suppress("LongParameterList", "LongMethod")
 @Composable
@@ -570,24 +769,10 @@ private fun SyncedPronunciation(
 }
 
 private val pronunciationStyle: TextStyle
-    @Composable get() =
-        MaterialTheme.typography.titleMedium.copy(
-            fontFamily = PoppinsFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 18.sp,
-            lineHeight = 25.sp,
-            letterSpacing = 0.2.sp,
-        )
+    @Composable get() = lyricsText(MaterialTheme.typography.titleMedium, FontWeight.SemiBold, 18f, 25f, 0.2f)
 
 private val translationStyle: TextStyle
-    @Composable get() =
-        MaterialTheme.typography.titleMedium.copy(
-            fontFamily = PoppinsFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 16.sp,
-            lineHeight = 23.sp,
-            letterSpacing = 0.1.sp,
-        )
+    @Composable get() = lyricsText(MaterialTheme.typography.titleMedium, FontWeight.Medium, 16f, 23f, 0.1f)
 
 /** How much of [line] has been sung by [positionMs], by characters (0..1). */
 private fun sungFraction(
@@ -702,13 +887,7 @@ private fun PlainLyrics(
     extras: LyricsExtras,
 ) {
     val lines = remember(lyrics.text) { lyrics.text.lines() }
-    val lineStyle =
-        MaterialTheme.typography.titleMedium.copy(
-            fontFamily = PoppinsFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 20.sp,
-            lineHeight = 30.sp,
-        )
+    val lineStyle = lyricsText(MaterialTheme.typography.titleMedium, FontWeight.SemiBold, 20f, 30f)
     LazyColumn(
         modifier = Modifier.fillMaxSize().fadingEdges(),
         contentPadding = PaddingValues(vertical = 24.dp),
@@ -770,6 +949,8 @@ private const val BREAK_DOTS = 3
 private const val BREAK_DOTS_MIN_MS = 3_000L
 private val BREAK_HEIGHT = 30.dp
 private const val EDGE_FADE = 0.08f
+private val SOURCE_FOUND = Color(0xFF3DDC84)
+private val SOURCE_OFFLINE = Color(0xFFE5534B)
 
 /** [color] lightened toward white until it stands out on a dark background (it keeps its hue). */
 private fun readableAccent(color: Color): Color {

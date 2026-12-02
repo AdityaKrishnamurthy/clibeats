@@ -70,7 +70,7 @@ internal fun ThemeSettingsBlock(
     var expanded by rememberSaveable { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SettingsPanel {
+        SettingsPanel(label = "Theme") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ThemeHeading(palette = palette, uiState = uiState, shownDark = shownDark, expanded = expanded) {
                     expanded = !expanded
@@ -94,7 +94,7 @@ internal fun ThemeSettingsBlock(
                 }
             }
         }
-        SettingsPanel {
+        SettingsPanel(label = "Widgets") {
             WidgetAppearanceSettings(
                 selected = uiState.widgetStyle,
                 opacityPercent = uiState.widgetOpacityPercent,

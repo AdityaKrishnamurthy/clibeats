@@ -1,4 +1,13 @@
-@file:Suppress("ForbiddenImport", "TooManyFunctions", "ReturnCount", "NestedBlockDepth", "MagicNumber")
+@file:Suppress(
+    "ForbiddenImport",
+    "TooManyFunctions",
+    "ReturnCount",
+    "NestedBlockDepth",
+    "MagicNumber",
+    "LargeClass",
+    "ComplexCondition",
+    "TooGenericExceptionCaught",
+)
 
 package com.clibeats.data.lyrics.online
 
@@ -12,7 +21,10 @@ import com.clibeats.data.provider.mapper.findAll
 import com.clibeats.data.provider.mapper.nav
 import com.clibeats.data.provider.mapper.safeString
 import com.clibeats.domain.model.Lyrics
+import com.clibeats.domain.model.LyricsProvider
+import com.clibeats.domain.model.SourceStatus
 import com.clibeats.domain.model.Track
+import com.clibeats.domain.model.withPicked
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -22,6 +34,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -74,6 +89,7 @@ class OnlineLyricsRepository
         private val memory = RecentMap<OnlineLyricsResult>(MEMORY_SIZE)
         private val timingChecks = RecentMap<Long>(MEMORY_SIZE)
         private val saveMutex = Mutex()
+        private val sourceMemory = RecentMap<Map<LyricsProvider, SourceStatus>>(SOURCE_MEMORY_SIZE)
 
         /** Saved lyrics only (no network): what a downloaded song shows offline. */
         suspend fun cached(track: Track): Lyrics? =
@@ -97,7 +113,9 @@ class OnlineLyricsRepository
             val checkedRecently =
                 timingChecks.get(track.id)?.let { System.currentTimeMillis() - it < TIMING_RETRY_MS } == true
             val needsTimingCheck = preferSyllables && !checkedRecently
-            if (fallback != null && (!needsTimingCheck || rank(fallback) >= NON_APPLE_SYLLABLE)) {
+            if (fallback != null &&
+                (fallback.pickedByUser || !needsTimingCheck || rank(fallback) >= NON_APPLE_SYLLABLE)
+            ) {
                 return OnlineLyricsResult.Found(fallback)
             }
             val missingAt = saved?.takeIf { it.first == null }?.second
@@ -147,22 +165,200 @@ class OnlineLyricsRepository
         suspend fun save(
             trackId: String,
             lyrics: Lyrics,
+        ) = store(trackId, lyrics, fromPick = false)
+
+        /**
+         * Saves [lyrics]. A hand-picked version is saved with the automatic one kept beside it, so "Auto" brings
+         * that back exactly (even when the services that found it are down later).
+         * - Only [pick] starts a pick: a picked version arriving otherwise (its translations finishing after "Auto"
+         *   was tapped, or after another source was picked) is dropped.
+         * - While a pick stands, automatic results only update the kept automatic version.
+         */
+        @Suppress("ReturnCount", "CyclomaticComplexMethod")
+        private suspend fun store(
+            trackId: String,
+            lyrics: Lyrics,
+            fromPick: Boolean,
         ) {
             saveMutex.withLock {
-                val existing = (memory.get(trackId) as? OnlineLyricsResult.Found)?.lyrics ?: readSaved(trackId)?.first
-                if (existing != null && rank(existing) > rank(lyrics)) return@withLock
-                memory.put(trackId, OnlineLyricsResult.Found(lyrics))
-                runCatching {
-                    lyricsCacheDao.insert(
-                        LyricsCacheEntity(
-                            songId = trackId,
-                            syncedLrc = json.encodeToString(Lyrics.serializer(), lyrics),
-                            plainLyrics = null,
-                            fetchedAt = System.currentTimeMillis(),
-                        ),
-                    )
-                    lyricsCacheDao.trim(MAX_SAVED)
+                val row = runCatching { lyricsCacheDao.getById(trackId) }.getOrNull()
+                val existing = (memory.get(trackId) as? OnlineLyricsResult.Found)?.lyrics ?: decode(row?.syncedLrc)
+                val kept = autoOf(row)
+                if (lyrics.pickedByUser && !fromPick &&
+                    (existing?.pickedByUser != true || existing.source != lyrics.source)
+                ) {
+                    return@withLock
                 }
+                if (existing?.pickedByUser == true && !lyrics.pickedByUser) {
+                    if (kept == null || rank(lyrics) > rank(kept) || lyrics.source == kept.source) {
+                        insert(trackId, existing, auto = lyrics)
+                    }
+                    return@withLock
+                }
+                if (existing != null && !lyrics.pickedByUser && rank(existing) > rank(lyrics)) return@withLock
+                val auto =
+                    when {
+                        !lyrics.pickedByUser -> null
+                        existing?.pickedByUser == true -> kept
+                        else -> existing
+                    }
+                memory.put(trackId, OnlineLyricsResult.Found(lyrics))
+                insert(trackId, lyrics, auto)
+            }
+        }
+
+        private suspend fun insert(
+            trackId: String,
+            lyrics: Lyrics,
+            auto: Lyrics?,
+        ) {
+            runCatching {
+                lyricsCacheDao.insert(
+                    LyricsCacheEntity(
+                        songId = trackId,
+                        syncedLrc = json.encodeToString(Lyrics.serializer(), lyrics),
+                        // Beside a pick: the automatic version, for "Auto".
+                        plainLyrics = auto?.let { AUTO_PREFIX + json.encodeToString(Lyrics.serializer(), it) },
+                        fetchedAt = System.currentTimeMillis(),
+                    ),
+                )
+                lyricsCacheDao.trim(MAX_SAVED)
+            }
+        }
+
+        private fun decode(raw: String?): Lyrics? =
+            raw?.let { text -> runCatching { json.decodeFromString(Lyrics.serializer(), text) }.getOrNull() }
+
+        /** The automatic version kept beside a pick, if any. */
+        private fun autoOf(row: LyricsCacheEntity?): Lyrics? =
+            row?.plainLyrics?.takeIf { row.syncedLrc != null && it.startsWith(AUTO_PREFIX) }
+                ?.let { decode(it.removePrefix(AUTO_PREFIX)) }
+
+        /** The versions saved for [trackId]: the one shown and, beside a pick, the automatic one. */
+        private suspend fun savedVersions(trackId: String): List<Lyrics> {
+            val row = runCatching { lyricsCacheDao.getById(trackId) }.getOrNull()
+            val current = (memory.get(trackId) as? OnlineLyricsResult.Found)?.lyrics ?: decode(row?.syncedLrc)
+            return listOfNotNull(current, autoOf(row))
+        }
+
+        /**
+         * Every service's answer for [track], updated as each one replies (all asked at once). A complete set of
+         * answers is remembered for a while, so opening the list again doesn't search again.
+         */
+        fun sourcesFor(track: Track): Flow<Map<LyricsProvider, SourceStatus>> =
+            channelFlow {
+                // Versions saved on the phone count too: a service that's down (or now answers with less) still
+                // lists the syllable version found before, so it can be picked again.
+                val saved = withContext(Dispatchers.IO) { savedVersions(track.id) }
+                sourceMemory.get(track.id)?.let {
+                    send(withSaved(it, saved))
+                    return@channelFlow
+                }
+                val query = queryFor(track)
+                val statuses =
+                    LyricsProvider.entries.associateWith<LyricsProvider, SourceStatus> { SourceStatus.Searching }
+                        .toMutableMap()
+                val lock = Mutex()
+                send(withSaved(statuses, saved))
+                LyricsProvider.entries.map { provider ->
+                    launch(Dispatchers.IO) {
+                        val status = fetchStatus(provider, query)
+                        lock.withLock {
+                            statuses[provider] = status
+                            send(withSaved(statuses, saved))
+                        }
+                    }
+                }.joinAll()
+                if (statuses.values.none { it == SourceStatus.Unreachable }) {
+                    sourceMemory.put(track.id, statuses.toMap())
+                }
+            }
+
+        private suspend fun fetchStatus(
+            provider: LyricsProvider,
+            query: LyricsQuery,
+        ): SourceStatus =
+            try {
+                withTimeout(SOURCE_TIMEOUT_MS) { fetch(provider, query) }
+                    ?.let { SourceStatus.Found(it) }
+                    ?: SourceStatus.Missing
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                SourceStatus.Unreachable
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                SourceStatus.Unreachable
+            }
+
+        private suspend fun fetch(
+            provider: LyricsProvider,
+            query: LyricsQuery,
+        ): Lyrics? =
+            when (provider) {
+                LyricsProvider.LYRICS_PLUS -> {
+                    // Mirrors of one service: the first that answers counts.
+                    var failure: Exception? = null
+                    var answered = false
+                    var found: Lyrics? = null
+                    for (server in LYRICS_PLUS_SERVERS) {
+                        try {
+                            found = lyricsPlus(query, server)
+                            answered = true
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            failure = e
+                        }
+                        if (found != null) break
+                    }
+                    if (!answered && failure != null) throw failure
+                    found
+                }
+                LyricsProvider.BETTER_LYRICS -> betterLyrics(query)
+                LyricsProvider.LRCLIB -> lrclib(query)
+                LyricsProvider.YOUTUBE_MUSIC -> youTubeMusic(query)
+                LyricsProvider.LYRICS_OVH -> lyricsOvh(query)
+            }
+
+        /** Keeps [lyrics] (one service's version) for [track] in place of the automatic pick. */
+        suspend fun pick(
+            track: Track,
+            lyrics: Lyrics,
+        ) {
+            timingChecks.put(track.id, System.currentTimeMillis())
+            store(track.id, lyrics.withPicked(true), fromPick = true)
+        }
+
+        /**
+         * Goes back to the automatic pick. The automatic version kept beside the pick comes back as it was (no
+         * search, so it works offline and when a service is down). Picks saved before that was kept search again,
+         * and the best version any service listed (e.g. syllable sync) wins if the search finds less.
+         */
+        suspend fun unpick(track: Track) {
+            var previous: Lyrics? = null
+            var restored: Lyrics? = null
+            saveMutex.withLock {
+                val row = runCatching { lyricsCacheDao.getById(track.id) }.getOrNull()
+                previous = (memory.get(track.id) as? OnlineLyricsResult.Found)?.lyrics ?: decode(row?.syncedLrc)
+                restored = autoOf(row)?.withPicked(false)
+                memory.remove(track.id)
+                timingChecks.remove(track.id)
+                runCatching { lyricsCacheDao.delete(track.id) }
+                restored?.let {
+                    memory.put(track.id, OnlineLyricsResult.Found(it))
+                    insert(track.id, it, auto = null)
+                }
+            }
+            if (restored != null) return
+            val result = runCatching { lyricsFor(track) }.getOrNull()
+            val found = (result as? OnlineLyricsResult.Found)?.lyrics
+            val listed =
+                sourceMemory.get(track.id)?.values
+                    ?.mapNotNull { (it as? SourceStatus.Found)?.lyrics?.withPicked(false) }
+                    ?.maxByOrNull(::rank)
+            when {
+                listed != null && (found == null || rank(listed) > rank(found)) -> store(track.id, listed, false)
+                found == null -> previous?.let { store(track.id, it.withPicked(false), fromPick = false) }
             }
         }
 
@@ -175,6 +371,7 @@ class OnlineLyricsRepository
         suspend fun clearSaved() {
             memory.clear()
             timingChecks.clear()
+            sourceMemory.clear()
             runCatching { lyricsCacheDao.clearNotDownloaded() }
         }
 
@@ -308,7 +505,22 @@ class OnlineLyricsRepository
             return ra > rb || (ra == rb && a.preference < b.preference)
         }
 
+        /** Tries the title as it is, then without a "[From GTA VI]" / (From "Movie") tag if that found nothing. */
+        private suspend fun withPlainTitle(
+            query: LyricsQuery,
+            fetch: suspend (LyricsQuery) -> Lyrics?,
+        ): Lyrics? {
+            fetch(query)?.let { return it }
+            val plain = withoutFromTag(query.title)
+            return if (plain != query.title) fetch(query.copy(title = plain)) else null
+        }
+
         private suspend fun lyricsPlus(
+            query: LyricsQuery,
+            server: String,
+        ): Lyrics? = withPlainTitle(query) { lyricsPlusOnce(it, server) }
+
+        private suspend fun lyricsPlusOnce(
             query: LyricsQuery,
             server: String,
         ): Lyrics? {
@@ -323,7 +535,9 @@ class OnlineLyricsRepository
             return get(url.toString())?.let { parseLyricsPlus(it, query.artist) }
         }
 
-        private suspend fun betterLyrics(query: LyricsQuery): Lyrics? {
+        private suspend fun betterLyrics(query: LyricsQuery): Lyrics? = withPlainTitle(query, ::betterLyricsOnce)
+
+        private suspend fun betterLyricsOnce(query: LyricsQuery): Lyrics? {
             val url =
                 "https://lyrics-api.boidu.dev/getLyrics".toHttpUrl().newBuilder()
                     .addQueryParameter("s", query.title)
@@ -404,8 +618,10 @@ class OnlineLyricsRepository
             const val SOURCE_TIMEOUT_MS = 9_000L
             const val YOUTUBE_PREFERENCE = 3
             const val MEMORY_SIZE = 64
+            const val SOURCE_MEMORY_SIZE = 16
             const val MAX_SAVED = 5_000
             const val NOT_FOUND_MARK = "[not found]"
+            const val AUTO_PREFIX = "auto:"
             const val NOT_FOUND_RETRY_MS = 3L * 24 * 60 * 60 * 1000
             const val TIMING_RETRY_MS = 15L * 60 * 1000
             const val USER_AGENT = "CLIBeats (Android music player; lyrics)"
@@ -486,6 +702,11 @@ internal fun queryFor(track: Track): LyricsQuery =
         videoId = track.id.takeIf { it.isNotBlank() },
     )
 
+/** "Flower In A Hurricane [From GTA VI]" → "Flower In A Hurricane"; titles without such a tag stay as they are. */
+internal fun withoutFromTag(title: String): String = title.replace(FROM_TAG, "").trim().ifEmpty { title }
+
+private val FROM_TAG = Regex("""\s*[(\[]\s*from\b[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
+
 internal fun cleanTitle(title: String): String =
     title
         .replace(VIDEO_DECORATION, "")
@@ -526,6 +747,11 @@ internal class RecentMap<V>(
     fun clear() = map.clear()
 
     @Synchronized
+    fun remove(key: String) {
+        map.remove(key)
+    }
+
+    @Synchronized
     fun put(
         key: String,
         value: V,
@@ -536,4 +762,21 @@ internal class RecentMap<V>(
     private companion object {
         const val LOAD_FACTOR = 0.75f
     }
+}
+
+/**
+ * [statuses] with [saved] versions filled in: each saved version shows under its service when that service
+ * doesn't list it (still searching, missing, unreachable) or lists a less well-timed one.
+ */
+internal fun withSaved(
+    statuses: Map<LyricsProvider, SourceStatus>,
+    saved: List<Lyrics>,
+): Map<LyricsProvider, SourceStatus> {
+    val out = statuses.toMutableMap()
+    saved.forEach { kept ->
+        val provider = LyricsProvider.of(kept) ?: return@forEach
+        val live = (out[provider] as? SourceStatus.Found)?.lyrics
+        if (live == null || rank(live) < rank(kept)) out[provider] = SourceStatus.Found(kept.withPicked(false))
+    }
+    return out
 }

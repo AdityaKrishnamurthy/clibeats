@@ -51,6 +51,7 @@ enum class SettingsSection(
 ) {
     APPEARANCE("Appearance"),
     LOCAL_MUSIC("Local music"),
+    STREAMING("Streaming quality"),
     GESTURES("Gestures"),
     STORAGE("Storage & cache"),
     DOWNLOADS("Downloads"),
@@ -166,7 +167,7 @@ internal fun SettingsNavRow(
                 text = summary,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }

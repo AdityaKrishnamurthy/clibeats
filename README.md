@@ -7,7 +7,7 @@
 **A free, open-source Android music player with a terminal-inspired interface.**<br>
 Stream online or play your own lossless library — no ads, no accounts, no tracking.
 
-[![Version](https://img.shields.io/badge/version-2.10.6-1DB954)](#)
+[![Version](https://img.shields.io/badge/version-2.11.0-1DB954)](#)
 [![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FOmprakash-p06%2Fclibeats%2Fstats%2Fdownloads-badge.json)](#downloads)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.x-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
@@ -60,7 +60,7 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
 - **Online:** YouTube Music.
 - **Local:** your own files — **FLAC (16/24-bit), WAV, MP3, M4A (AAC / ALAC), AAC, OGG Vorbis, Opus** (each checked
   with a real sample file in the tests; ALAC also needs the phone's decoder). AIFF isn't supported.
-- **Data saver** — turn off *High quality streaming* (Settings → Listening) to stream the lowest-bitrate audio.
+- **Streaming quality** — High, Auto (follows your connection speed) or Low, set separately for Wi-Fi and mobile data (High by default for both) in Settings → Streaming quality.
 
 ### Home
 - **Online:** *Trending in <your country>* (YouTube's daily top songs for the country your SIM / mobile network is
@@ -143,7 +143,8 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
 - Dark or colourless covers use your theme colour for the highlights.
 - **Lyrics:** swipe up on the cover (or tap the lyrics button) for syllable-synced, line-synced or plain lyrics.
   Local songs read the file's tags or a `.lrc` beside it; YouTube Music songs search LyricsPlus, BetterLyrics, LRCLIB,
-  YouTube Music and lyrics.ovh at once and keep the best (syllable > line > plain). **文A Translate** and **abc
+  YouTube Music and lyrics.ovh at once and keep the best (syllable > line > plain); tap the timing label to see
+  which sources have the song (green dot) and pick another. **文A Translate** and **abc
   Pronunciation** add each line's meaning and romanization. Each song's lyrics load quietly in the background as it
   starts, so opening them is instant (translation and pronunciation only when switched on). They're saved (downloads
   keep theirs offline), and Settings → Storage & cache shows their size (5,000 songs kept). With lyrics open, the
@@ -166,7 +167,11 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
   covering the range around it), presets, pre-amp and RESET. Turn it on with `[ OFF ]` → `[ ON ]` (remembered).
   Android 9+ uses `DynamicsProcessing`, Android 8 the platform `Equalizer`; **SYSTEM EQ** opens the phone's effects
   panel.
-- **Home-screen widgets:** native `4×2` frosted card (blurred backdrop, artwork, waveform bar & timestamps), `4×1` compact bar, `2×2` square, and `--idle` view, with `[ FROSTED ]` / `[ SOLID TUI ]` style switching in Settings → Theme & appearance.
+- **Home-screen widgets:** native `4×2` frosted card (blurred backdrop, artwork, waveform bar & timestamps), `4×1` compact bar, `2×2` square, and `--idle` view, with `[ FROSTED ]` / `[ SOLID TUI ]` style switching in Settings → Appearance.
+- **Fonts** (Settings → Appearance): lyrics font and size (70%–160%) and the Now Playing title/artist font and size
+  (Space Grotesk by default) — Poppins, JetBrains Mono, the phone's font, any installed font, or an imported `.ttf` / `.otf`.
+- **Storage & cache** shows the same total as Android's App info, what can be cleared (caches, local covers, lyrics,
+  temporary files) and what's kept (downloads, library, the app itself).
 
 ### Storage & performance
 - **Two caches, each with its own limit and Clear:** cover art (500 MB, 1, 2 or 3 GB; 500 MB default) and songs

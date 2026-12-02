@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -166,29 +167,38 @@ private fun SwipeActionRow(
     val borderColor = if (active) accent else MaterialTheme.colorScheme.outlineVariant
     val labelColor = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant
 
-    Row(
+    // Title and the picked action on one line, the explanation under them at full width, so neither the
+    // sentence nor the action's label gets squeezed onto a second line.
+    Column(
         modifier = Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { open = true }.padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = summary,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 12.dp),
+            )
+            SwipeActionDropdown(
+                open = open,
+                action = action,
+                choices = choices,
+                borderColor = borderColor,
+                labelColor = labelColor,
+                onDismiss = { open = false },
+                onPick = {
+                    open = false
+                    onPick(it)
+                },
             )
         }
-        SwipeActionDropdown(
-            open = open,
-            action = action,
-            choices = choices,
-            borderColor = borderColor,
-            labelColor = labelColor,
-            onDismiss = { open = false },
-            onPick = {
-                open = false
-                onPick(it)
-            },
+        Text(
+            text = summary,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp),
         )
     }
 }
@@ -210,6 +220,8 @@ private fun SwipeActionDropdown(
             text = "[ ${action.label} ▾ ]",
             style = MaterialTheme.typography.labelMedium,
             color = labelColor,
+            maxLines = 1,
+            softWrap = false,
             modifier =
                 Modifier
                     .border(1.dp, borderColor, SettingsShape)
@@ -231,6 +243,8 @@ private fun SwipeActionDropdown(
                             text = if (chosen) "● ${option.label}" else "  ${option.label}",
                             style = MaterialTheme.typography.labelMedium,
                             color = if (chosen) accent else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     },
                     onClick = { onPick(option) },

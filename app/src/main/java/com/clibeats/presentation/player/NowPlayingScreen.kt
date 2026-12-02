@@ -91,11 +91,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -111,7 +109,16 @@ import com.clibeats.presentation.theme.CliBeatsBackground
 import com.clibeats.presentation.theme.CliBeatsBorderInactive
 import com.clibeats.presentation.theme.CliBeatsTextPrimary
 import com.clibeats.presentation.theme.CliBeatsTextSecondary
+import com.clibeats.presentation.theme.FontChoice
+import com.clibeats.presentation.theme.LYRICS_SCALE_MAX
+import com.clibeats.presentation.theme.LYRICS_SCALE_MIN
 import com.clibeats.presentation.theme.LocalAccentColor
+import com.clibeats.presentation.theme.LocalLyricsTypography
+import com.clibeats.presentation.theme.LyricsTypography
+import com.clibeats.presentation.theme.nowPlayingArtistStyle
+import com.clibeats.presentation.theme.nowPlayingTitleStyle
+import com.clibeats.presentation.theme.rememberFontFamily
+import com.clibeats.presentation.theme.withFont
 import com.clibeats.util.ARTWORK_FULL_PX
 import com.clibeats.util.ARTWORK_THUMB_PX
 import com.clibeats.util.artworkUrlFor
@@ -237,6 +244,21 @@ fun NowPlayingScreen(
     val showPronunciation by viewModel.showPronunciation.collectAsStateWithLifecycle()
     val extrasLoading by viewModel.extrasLoading.collectAsStateWithLifecycle()
     val lyricsOpen by viewModel.lyricsOpen.collectAsStateWithLifecycle()
+    val lyricsSources by viewModel.lyricsSources.collectAsStateWithLifecycle()
+    val waveformColor by viewModel.waveformColor.collectAsStateWithLifecycle()
+    val waveformHideControls by viewModel.waveformHideControls.collectAsStateWithLifecycle()
+    val lyricsFont by viewModel.lyricsFont.collectAsStateWithLifecycle()
+    val lyricsFontScale by viewModel.lyricsFontScale.collectAsStateWithLifecycle()
+    val nowPlayingFont by viewModel.nowPlayingFont.collectAsStateWithLifecycle()
+    val lyricsFamily = rememberFontFamily(FontChoice.parse(lyricsFont))
+    val lyricsTypography =
+        remember(lyricsFamily, lyricsFontScale) {
+            LyricsTypography(lyricsFamily, lyricsFontScale.coerceIn(LYRICS_SCALE_MIN, LYRICS_SCALE_MAX))
+        }
+    // null: the usual fonts (system title, JetBrains Mono artist).
+    val songChoice = FontChoice.parse(nowPlayingFont)
+    val songFont = rememberFontFamily(songChoice)
+    val songScale by viewModel.nowPlayingFontScale.collectAsStateWithLifecycle()
     // Opening Now Playing: back on the lyrics if they were open for this same song, otherwise on the cover.
     var lyricsProgress by remember { mutableFloatStateOf(if (viewModel.lyricsOpenOnEntry()) 1f else 0f) }
     // Reading along when the next song starts: its lyrics come up too.
@@ -433,28 +455,40 @@ fun NowPlayingScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (showLyrics) {
-                        LyricsPanel(
-                            state = lyricsState,
-                            playback = state,
-                            isLocalSong = track?.providerId == "local",
-                            onSeek = viewModel::seekTo,
-                            livePosition = viewModel::livePositionMs,
-                            positionTicks = positionState,
-                            extras =
-                                LyricsExtras(
-                                    showTranslation = showTranslation,
-                                    showPronunciation = showPronunciation,
-                                    loading = extrasLoading,
-                                    onToggleTranslation = { viewModel.setShowTranslation(!showTranslation) },
-                                    onTogglePronunciation = { viewModel.setShowPronunciation(!showPronunciation) },
-                                ),
-                            modifier =
-                                Modifier.graphicsLayer {
-                                    val p = lyricsProgress
-                                    alpha = ((p - LYRICS_FADE_FROM) / (1f - LYRICS_FADE_FROM)).coerceIn(0f, 1f)
-                                    translationY = (1f - p) * -LYRICS_SLIDE_DP.dp.toPx()
-                                },
-                        )
+                        CompositionLocalProvider(LocalLyricsTypography provides lyricsTypography) {
+                            LyricsPanel(
+                                state = lyricsState,
+                                playback = state,
+                                isLocalSong = track?.providerId == "local",
+                                onSeek = viewModel::seekTo,
+                                livePosition = viewModel::livePositionMs,
+                                positionTicks = positionState,
+                                extras =
+                                    LyricsExtras(
+                                        showTranslation = showTranslation,
+                                        showPronunciation = showPronunciation,
+                                        loading = extrasLoading,
+                                        onToggleTranslation = { viewModel.setShowTranslation(!showTranslation) },
+                                        onTogglePronunciation = { viewModel.setShowPronunciation(!showPronunciation) },
+                                    ),
+                                modifier =
+                                    Modifier.graphicsLayer {
+                                        val p = lyricsProgress
+                                        alpha = ((p - LYRICS_FADE_FROM) / (1f - LYRICS_FADE_FROM)).coerceIn(0f, 1f)
+                                        translationY = (1f - p) * -LYRICS_SLIDE_DP.dp.toPx()
+                                    },
+                                sourceMenu =
+                                    if (track == null || track.providerId == "local") {
+                                        null
+                                    } else {
+                                        LyricsSourceMenu(
+                                            sources = lyricsSources?.takeIf { it.trackId == track.id },
+                                            onOpen = viewModel::loadLyricsSources,
+                                            onPick = viewModel::chooseLyricsSource,
+                                        )
+                                    },
+                            )
+                        }
                     }
                     if (showArtwork) {
                         Box(
@@ -506,6 +540,7 @@ fun NowPlayingScreen(
                         CompactNowPlaying(
                             title = track?.title ?: "Nothing playing",
                             artist = track?.artist.orEmpty(),
+                            font = songFont,
                             quality = compactQualityLine(state),
                             qualityColor = statsColor,
                             thumbUrl = thumbUrl,
@@ -525,13 +560,7 @@ fun NowPlayingScreen(
                         ) {
                             Text(
                                 text = track?.title ?: "Nothing playing",
-                                style =
-                                    MaterialTheme.typography.headlineSmall.copy(
-                                        fontFamily = FontFamily.Default,
-                                        fontWeight = FontWeight.Normal,
-                                        fontSize = 24.sp,
-                                        lineHeight = 32.sp,
-                                    ),
+                                style = nowPlayingTitleStyle(songChoice, songFont, songScale),
                                 color = CliBeatsTextPrimary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -540,7 +569,7 @@ fun NowPlayingScreen(
                             if (!track?.artist.isNullOrBlank()) {
                                 Text(
                                     text = track!!.artist,
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    style = nowPlayingArtistStyle(songChoice, songFont, songScale),
                                     color = CliBeatsTextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -574,6 +603,8 @@ fun NowPlayingScreen(
                     durationMs = state.durationMs,
                     onSeek = viewModel::seekTo,
                     height = lerpDp(WAVEFORM_FULL_HEIGHT, WAVEFORM_LYRICS_HEIGHT, lyricsT),
+                    color = waveformColor,
+                    hideControlsWhileSeeking = waveformHideControls,
                 ) {
                     TransportControls(
                         state = state,
@@ -756,6 +787,7 @@ fun NowPlayingScreen(
 private fun CompactNowPlaying(
     title: String,
     artist: String,
+    font: FontFamily?,
     quality: String,
     qualityColor: Color,
     thumbUrl: String?,
@@ -789,7 +821,7 @@ private fun CompactNowPlaying(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.withFont(font),
                     color = CliBeatsTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -797,7 +829,7 @@ private fun CompactNowPlaying(
                 if (artist.isNotBlank()) {
                     Text(
                         text = artist,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.withFont(font),
                         color = CliBeatsTextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

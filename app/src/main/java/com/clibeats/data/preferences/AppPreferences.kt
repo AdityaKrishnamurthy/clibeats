@@ -47,6 +47,8 @@ class AppPreferences
             val ACTIVE_PROVIDER_ID = stringPreferencesKey("active_provider_id")
             val CACHE_MAX_MB = intPreferencesKey("cache_max_mb")
             val HIGH_QUALITY_STREAMING = booleanPreferencesKey("high_quality_streaming")
+            val MOBILE_STREAM_QUALITY = stringPreferencesKey("mobile_stream_quality")
+            val WIFI_STREAM_QUALITY = stringPreferencesKey("wifi_stream_quality")
             val LAST_QUEUE_INDEX = intPreferencesKey("last_queue_index")
             val LAST_PLAYBACK_POSITION = longPreferencesKey("last_playback_position")
             val SAVED_REPEAT_MODE = stringPreferencesKey("saved_repeat_mode")
@@ -67,6 +69,12 @@ class AppPreferences
             val GESTURE_NP_DOWN = booleanPreferencesKey("gesture_now_playing_down")
             val GESTURE_NP_UP = booleanPreferencesKey("gesture_now_playing_up")
             val LYRICS_PRONOUNCE = booleanPreferencesKey("lyrics_pronounce")
+            val LYRICS_FONT = stringPreferencesKey("lyrics_font")
+            val LYRICS_FONT_SCALE = floatPreferencesKey("lyrics_font_scale")
+            val NOW_PLAYING_FONT = stringPreferencesKey("now_playing_font")
+            val NOW_PLAYING_FONT_SCALE = floatPreferencesKey("now_playing_font_scale")
+            val WAVEFORM_COLOR = stringPreferencesKey("waveform_color")
+            val WAVEFORM_HIDE_CONTROLS = booleanPreferencesKey("waveform_hide_controls")
             val HOME_VIEW = stringPreferencesKey("home_view")
             val AUTO_QUEUE_RELATED = booleanPreferencesKey("auto_queue_related")
             val AUTOPLAY_ENABLED = booleanPreferencesKey("autoplay_enabled")
@@ -409,6 +417,38 @@ class AppPreferences
             }
         }
 
+        /**
+         * Settings → Streaming quality on mobile data. High by default; people who had
+         * turned high quality off before get Low.
+         */
+        val mobileStreamQuality: Flow<com.clibeats.domain.model.StreamQualityChoice> =
+            dataStore.data.map { prefs ->
+                com.clibeats.domain.model.StreamQualityChoice.fromStored(prefs[Keys.MOBILE_STREAM_QUALITY])
+                    ?: if (prefs[Keys.HIGH_QUALITY_STREAMING] == false) {
+                        com.clibeats.domain.model.StreamQualityChoice.LOW
+                    } else {
+                        com.clibeats.domain.model.StreamQualityChoice.HIGH
+                    }
+            }
+
+        /** Settings → Streaming quality on Wi-Fi: High by default. */
+        val wifiStreamQuality: Flow<com.clibeats.domain.model.StreamQualityChoice> =
+            dataStore.data.map { prefs ->
+                com.clibeats.domain.model.StreamQualityChoice.fromStored(prefs[Keys.WIFI_STREAM_QUALITY])
+                    ?: com.clibeats.domain.model.StreamQualityChoice.HIGH
+            }
+
+        suspend fun setWifiStreamQuality(quality: com.clibeats.domain.model.StreamQualityChoice) {
+            dataStore.edit { it[Keys.WIFI_STREAM_QUALITY] = quality.name }
+        }
+
+        suspend fun setMobileStreamQuality(quality: com.clibeats.domain.model.StreamQualityChoice) {
+            dataStore.edit {
+                it[Keys.MOBILE_STREAM_QUALITY] = quality.name
+                it[Keys.HIGH_QUALITY_STREAMING] = quality != com.clibeats.domain.model.StreamQualityChoice.LOW
+            }
+        }
+
         suspend fun setHighQualityStreaming(enabled: Boolean) {
             dataStore.edit { it[Keys.HIGH_QUALITY_STREAMING] = enabled }
         }
@@ -562,6 +602,49 @@ class AppPreferences
 
         suspend fun setLyricsPronounce(on: Boolean) {
             dataStore.edit { it[Keys.LYRICS_PRONOUNCE] = on }
+        }
+
+        /** The lyrics font, as [com.clibeats.presentation.theme.FontChoice.stored]; null is the default (Poppins). */
+        val lyricsFont: Flow<String?> = dataStore.data.map { it[Keys.LYRICS_FONT] }
+
+        suspend fun setLyricsFont(stored: String) {
+            dataStore.edit { it[Keys.LYRICS_FONT] = stored }
+        }
+
+        /** Lyrics text size, as a share of the normal size (1 = normal). */
+        val lyricsFontScale: Flow<Float> = dataStore.data.map { it[Keys.LYRICS_FONT_SCALE] ?: 1f }
+
+        suspend fun setLyricsFontScale(scale: Float) {
+            dataStore.edit { it[Keys.LYRICS_FONT_SCALE] = scale }
+        }
+
+        /** The font of the song title and artist on Now Playing; null is the default. */
+        val nowPlayingFont: Flow<String?> = dataStore.data.map { it[Keys.NOW_PLAYING_FONT] }
+
+        suspend fun setNowPlayingFont(stored: String) {
+            dataStore.edit { it[Keys.NOW_PLAYING_FONT] = stored }
+        }
+
+        /** Size of the title and artist on Now Playing, as a share of the normal size (1 = normal). */
+        val nowPlayingFontScale: Flow<Float> = dataStore.data.map { it[Keys.NOW_PLAYING_FONT_SCALE] ?: 1f }
+
+        suspend fun setNowPlayingFontScale(scale: Float) {
+            dataStore.edit { it[Keys.NOW_PLAYING_FONT_SCALE] = scale }
+        }
+
+        /** Colour of the played part of the waveform on Now Playing (white by default). */
+        val waveformColor: Flow<com.clibeats.domain.model.WaveformColor> =
+            dataStore.data.map { com.clibeats.domain.model.WaveformColor.fromStored(it[Keys.WAVEFORM_COLOR]) }
+
+        suspend fun setWaveformColor(color: com.clibeats.domain.model.WaveformColor) {
+            dataStore.edit { it[Keys.WAVEFORM_COLOR] = color.name }
+        }
+
+        /** Hide the play / skip / shuffle / repeat buttons while dragging the waveform (off: they stay). */
+        val waveformHideControls: Flow<Boolean> = dataStore.data.map { it[Keys.WAVEFORM_HIDE_CONTROLS] ?: false }
+
+        suspend fun setWaveformHideControls(hide: Boolean) {
+            dataStore.edit { it[Keys.WAVEFORM_HIDE_CONTROLS] = hide }
         }
 
         /** Library Artists / Albums layout (a PlaylistViewMode name); null = default. */

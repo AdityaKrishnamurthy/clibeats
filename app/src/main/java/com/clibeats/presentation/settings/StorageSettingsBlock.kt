@@ -1,4 +1,10 @@
-@file:Suppress("ktlint:standard:function-naming", "FunctionNaming", "MagicNumber", "ForbiddenImport")
+@file:Suppress(
+    "ktlint:standard:function-naming",
+    "FunctionNaming",
+    "MagicNumber",
+    "ForbiddenImport",
+    "TooManyFunctions",
+)
 
 package com.clibeats.presentation.settings
 
@@ -6,13 +12,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -31,6 +41,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.clibeats.data.cache.AppStorage
 import com.clibeats.data.cache.CacheUsage
 import com.clibeats.data.local.dao.DownloadedSongItem
 import com.clibeats.data.preferences.AppPreferences
@@ -70,7 +81,17 @@ internal class MoveFromCacheUi(
     val onMoveSingle: (String) -> Unit = {},
 )
 
-/** Settings → Storage & cache: the two caches (with their limits) and saved lyrics. Downloads are separate. */
+/** What Storage & cache can do besides the two caches and lyrics. */
+internal class StorageActions(
+    val onClearLocalCovers: () -> Unit = {},
+    val onClearTempFiles: () -> Unit = {},
+    val onOpenDownloads: () -> Unit = {},
+)
+
+/**
+ * Settings → Storage & cache: everything CLIBeats takes on the phone, with the same total as Android's App info,
+ * split into what can be cleared here and what's kept (and why).
+ */
 @Suppress("LongParameterList", "LongMethod")
 @Composable
 internal fun StorageSettingsBlock(
@@ -83,59 +104,161 @@ internal fun StorageSettingsBlock(
     onClearArtworkCache: () -> Unit,
     onClearSongCache: () -> Unit,
     lyrics: LyricsStorage = LyricsStorage(),
+    storage: AppStorage? = null,
+    actions: StorageActions = StorageActions(),
 ) {
     val accent = LocalAccentColor.current
+    val localCovers = storage?.localCovers ?: 0L
+    val tempFiles = storage?.tempFiles ?: 0L
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SettingsPanel {
             Text(
-                text = "Cache and lyrics use",
+                text = "CLIBEATS USES",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = formatSize(cacheUsage.artworkBytes + cacheUsage.songBytes + lyrics.bytes),
+                text = storage?.let { formatSize(it.total) } ?: "measuring…",
                 style = MaterialTheme.typography.headlineSmall,
                 color = accent,
             )
-            Text(
-                text =
-                    "Songs ${formatSize(cacheUsage.songBytes)} \u00b7 Covers ${formatSize(cacheUsage.artworkBytes)} " +
-                        "\u00b7 Lyrics ${formatSize(lyrics.bytes)}. Downloads (${formatSize(downloadedBytes)}) are " +
-                        "separate: Settings \u2192 Downloads.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (storage != null) {
+                StorageBar(storage)
+                Column {
+                    PanelNote("Same total as Android's App info → Storage.")
+                    PanelNote("Clear any part below; downloads stay.")
+                }
+            }
         }
-        SettingsPanel(label = "Cache") {
+        SettingsPanel(label = "Can be cleared") {
             CacheRow(
-                label = "Songs",
-                hint = "kept while streaming, so replays use no data",
+                label = "Songs cache",
+                hint = "Replays use no data.",
                 usedBytes = cacheUsage.songBytes,
                 options = AppPreferences.SONG_CACHE_OPTIONS_MB,
                 selectedMb = songCacheMb,
                 onSelect = onSongLimitChange,
                 onClear = onClearSongCache,
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            StorageDivider()
             CacheRow(
-                label = "Cover art",
-                hint = "album and song pictures",
+                label = "Cover art cache",
+                hint = "Pictures from YouTube Music.",
                 usedBytes = cacheUsage.artworkBytes,
                 options = AppPreferences.ARTWORK_CACHE_OPTIONS_MB,
                 selectedMb = artworkCacheMb,
                 onSelect = onArtworkLimitChange,
                 onClear = onClearArtworkCache,
             )
-            Text(
-                text =
-                    "When a cache is full, what you haven't played or seen for the longest is removed " +
-                        "automatically to make room. Clearing or filling a cache never touches your downloads " +
-                        "or their covers.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // Only with local music: there's nothing to show (or clear) without it.
+            if (localCovers > 0L) {
+                StorageDivider()
+                SizeLine(
+                    title = "Local song covers",
+                    value = formatSize(localCovers),
+                    hint = "From your music files; read again.",
+                    action = "Clear",
+                    actionColor = MaterialTheme.colorScheme.error,
+                    actionDescription = "Clear local song covers",
+                    onAction = actions.onClearLocalCovers,
+                )
+            }
+            if (lyrics.songs > 0) {
+                StorageDivider()
+                LyricsRow(lyrics)
+            }
+            if (tempFiles > 0L) {
+                StorageDivider()
+                SizeLine(
+                    title = "Temporary files",
+                    value = formatSize(tempFiles),
+                    hint = "Leftovers of exports and shares.",
+                    action = "Clear",
+                    actionColor = MaterialTheme.colorScheme.error,
+                    actionDescription = "Clear temporary files",
+                    onAction = actions.onClearTempFiles,
+                )
+            }
+            Column {
+                PanelNote("Full caches drop the oldest first.")
+                PanelNote("Clearing never touches downloads.")
+            }
         }
-        SettingsPanel(label = "Lyrics") { LyricsRow(lyrics) }
+        SettingsPanel(label = "Kept") {
+            val downloads = maxOf(downloadedBytes, storage?.downloads ?: 0L)
+            SizeLine(
+                title = "Downloads",
+                value = if (downloads > 0L) formatSize(downloads) else "Nothing downloaded",
+                hint = "Songs saved for offline.",
+                action = if (downloads > 0L) "Manage" else null,
+                actionColor = accent,
+                actionDescription = "Manage downloads",
+                onAction = actions.onOpenDownloads,
+            )
+            StorageDivider()
+            SizeLine(
+                title = "Library & settings",
+                value = formatSize(storage?.library ?: 0L),
+                hint = "Playlists, likes, history, backups.",
+            )
+            StorageDivider()
+            SizeLine(
+                title = "App & Android files",
+                value = formatSize(storage?.appAndSystem ?: 0L),
+                hint = "The app and its compiled code.",
+            )
+            PanelNote("Android manages these; it can't be cleared.")
+        }
+    }
+}
+
+/** One sentence under a panel, on its own line. */
+@Composable
+private fun PanelNote(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun StorageDivider() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+}
+
+/** One bar split into what can be cleared (accent) and what's kept (dim), with a legend. */
+@Composable
+private fun StorageBar(storage: AppStorage) {
+    val accent = LocalAccentColor.current
+    val kept = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+    val total = storage.total.coerceAtLeast(1L).toFloat()
+    val clearable = (storage.clearable / total).coerceIn(0f, 1f)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().height(8.dp).clip(SettingsShape)) {
+            if (clearable > 0f) Box(Modifier.weight(clearable).fillMaxHeight().background(accent))
+            if (clearable < 1f) Box(Modifier.weight(1f - clearable).fillMaxHeight().background(kept))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Legend(color = accent, text = "can be cleared ${formatSize(storage.clearable)}")
+            Legend(color = kept, text = "kept ${formatSize(storage.total - storage.clearable)}")
+        }
+    }
+}
+
+@Composable
+private fun Legend(
+    color: Color,
+    text: String,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).background(color, SettingsShape))
+        Text(
+            text = " $text",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 
@@ -221,25 +344,33 @@ internal class LyricsStorage(
     val onClear: () -> Unit = {},
 )
 
-/** A size line and a small text button at its end (Clear, Manage...). */
+/** A title, its size, an optional one-line hint, and an optional small text button at the end (Clear, Manage...). */
 @Suppress("LongParameterList")
 @Composable
 private fun SizeLine(
     title: String,
     value: String,
-    action: String?,
-    actionColor: Color,
-    actionDescription: String,
-    onAction: () -> Unit,
+    hint: String? = null,
+    action: String? = null,
+    actionColor: Color = Color.Unspecified,
+    actionDescription: String = "",
+    onAction: () -> Unit = {},
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 text = value,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
             )
+            if (hint != null) {
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         if (action != null) {
             TextButton(
@@ -258,20 +389,15 @@ private fun thousands(n: Int): String = String.format(java.util.Locale.US, "%,d"
 private fun LyricsRow(lyrics: LyricsStorage) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SizeLine(
-            title = "${thousands(lyrics.songs)} of ${thousands(lyrics.limit)} songs",
-            value = formatSize(lyrics.bytes),
-            action = if (lyrics.songs > 0) "Clear" else null,
+            title = "Saved lyrics",
+            value = "${thousands(lyrics.songs)} songs · ${formatSize(lyrics.bytes)}",
+            hint = "Up to ${thousands(lyrics.limit)}; downloads keep theirs.",
+            action = "Clear",
             actionColor = MaterialTheme.colorScheme.error,
             actionDescription = "Clear saved lyrics",
             onAction = lyrics.onClear,
         )
         UsageBar(fraction = if (lyrics.limit > 0) lyrics.songs.toFloat() / lyrics.limit else 0f)
-        Text(
-            text =
-                "Past ${thousands(lyrics.limit)} songs the oldest are dropped. Downloaded songs always keep theirs.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -291,7 +417,8 @@ private fun CacheRow(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SizeLine(
             title = label,
-            value = "${formatSize(usedBytes)} of ${formatMb(selectedMb)} \u00b7 $hint",
+            value = "${formatSize(usedBytes)} of ${formatMb(selectedMb)}",
+            hint = hint,
             action = "Clear",
             actionColor = MaterialTheme.colorScheme.error,
             actionDescription = "Clear ${label.lowercase()} cache",

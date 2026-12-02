@@ -67,11 +67,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clibeats.BuildConfig
+import com.clibeats.domain.model.SwipeAction
 import com.clibeats.presentation.component.CliConfirmDialog
 import com.clibeats.presentation.theme.CliBeatsThemeMode
 import com.clibeats.presentation.theme.LocalAccentColor
@@ -116,6 +118,12 @@ fun SettingsScreen(
     var confirmClearArtwork by remember { mutableStateOf(false) }
     var confirmClearSongs by remember { mutableStateOf(false) }
     var confirmClearLyrics by remember { mutableStateOf(false) }
+    var confirmClearLocalCovers by remember { mutableStateOf(false) }
+    val appStorage by viewModel.appStorage.collectAsStateWithLifecycle()
+    val waveformColor by viewModel.waveformColor.collectAsStateWithLifecycle()
+    val mobileStreamQuality by viewModel.mobileStreamQuality.collectAsStateWithLifecycle()
+    val wifiStreamQuality by viewModel.wifiStreamQuality.collectAsStateWithLifecycle()
+    val waveformHideControls by viewModel.waveformHideControls.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
 
@@ -158,6 +166,17 @@ fun SettingsScreen(
             confirmLabel = "Clear",
             onConfirm = viewModel::clearLyrics,
             onDismiss = { confirmClearLyrics = false },
+        )
+    }
+    if (confirmClearLocalCovers) {
+        CliConfirmDialog(
+            command = "rm -r covers/local",
+            message =
+                "Delete the covers taken from your music files (${formatSize(appStorage?.localCovers ?: 0L)})? " +
+                    "Your files aren't touched; the covers are read from them again right away, smaller.",
+            confirmLabel = "Clear",
+            onConfirm = viewModel::clearLocalCovers,
+            onDismiss = { confirmClearLocalCovers = false },
         )
     }
     if (confirmClearArtwork) {
@@ -238,11 +257,14 @@ fun SettingsScreen(
     val lastBackupAt by viewModel.lastBackupAt.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.refreshLastBackup() }
     val gesturesViewModel: GesturesViewModel = hiltViewModel()
+    val fontsViewModel: FontsViewModel = hiltViewModel()
     val gestures by gesturesViewModel.gestures.collectAsStateWithLifecycle()
 
     // The main list, or one section's page over it. Back (or tapping Settings again) returns to the list.
     var section by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
     LaunchedEffect(section) { if (section == null) viewModel.clearMoveMessage() }
+    // Measured on opening Settings and again whenever a cache or the lyrics change (e.g. after a Clear).
+    LaunchedEffect(cacheUsage, lyricsBytes, downloadedBytes) { viewModel.refreshStorage() }
     BackHandler(enabled = section != null) { section = null }
     LaunchedEffect(backToListRequested) {
         if (backToListRequested) {
@@ -272,12 +294,12 @@ fun SettingsScreen(
                         accent = uiState.accentColor.displayName,
                         localMusic = localMusicSummary(localFolders.size, localTrackCount),
                         gestures =
-                            "Swipe right: ${gestures.songSwipeRight.label} \u00b7 " +
-                                "left: ${gestures.songSwipeLeft.label}",
+                            "Right: ${gestures.songSwipeRight.short()} \u00b7 " +
+                                "Left: ${gestures.songSwipeLeft.short()}",
+                        streaming = "Wi-Fi: ${wifiStreamQuality.label} \u00b7 Mobile: ${mobileStreamQuality.label}",
                         storage =
-                            formatSize(cacheUsage.artworkBytes + cacheUsage.songBytes + lyricsBytes) +
-                                " used \u00b7 songs ${formatMb(uiState.cacheMaxMb)}, " +
-                                "covers ${formatMb(artworkCacheMb)}",
+                            appStorage?.let { "${formatSize(it.total)} used · ${formatSize(it.clearable)} clearable" }
+                                ?: (formatSize(cacheUsage.artworkBytes + cacheUsage.songBytes + lyricsBytes) + " used"),
                         downloads =
                             if (downloadedItems.isEmpty()) {
                                 "Nothing downloaded yet"
@@ -288,8 +310,6 @@ fun SettingsScreen(
                     ),
                 palette = themePalette,
                 shownDark = uiState.themeMode.resolve(isSystemInDarkTheme()) != CliBeatsThemeMode.LIGHT,
-                highQualityStreaming = uiState.highQualityStreaming,
-                onHighQualityChange = viewModel::setHighQualityStreaming,
                 onOpen = { section = it },
             )
         } else {
@@ -303,7 +323,7 @@ fun SettingsScreen(
                             .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 ) {
                     when (shown) {
-                        SettingsSection.APPEARANCE ->
+                        SettingsSection.APPEARANCE -> {
                             ThemeSettingsBlock(
                                 uiState = uiState,
                                 palette = themePalette,
@@ -314,6 +334,16 @@ fun SettingsScreen(
                                 onWidgetStyleChange = viewModel::setWidgetStyle,
                                 onWidgetOpacityChange = viewModel::setWidgetOpacityPercent,
                             )
+                            Spacer(Modifier.height(12.dp))
+                            FontsSettingsBlock(fontsViewModel)
+                            Spacer(Modifier.height(12.dp))
+                            WaveformSettingsBlock(
+                                color = waveformColor,
+                                hideControls = waveformHideControls,
+                                onColorChange = viewModel::setWaveformColor,
+                                onHideControlsChange = viewModel::setWaveformHideControls,
+                            )
+                        }
                         SettingsSection.LOCAL_MUSIC ->
                             LocalLibrarySettingsBlock(
                                 localFolders = localFolders,
@@ -322,6 +352,13 @@ fun SettingsScreen(
                                 onAddFolder = { pickFolder.launch(null) },
                                 onRemoveFolder = { folderToRemove = it },
                                 onRescan = viewModel::rescanLocalMusic,
+                            )
+                        SettingsSection.STREAMING ->
+                            StreamingSettingsBlock(
+                                wifi = wifiStreamQuality,
+                                mobile = mobileStreamQuality,
+                                onWifiChange = viewModel::setWifiStreamQuality,
+                                onMobileChange = viewModel::setMobileStreamQuality,
                             )
                         SettingsSection.GESTURES -> GesturesSettingsBlock(gesturesViewModel)
                         SettingsSection.STORAGE ->
@@ -340,6 +377,13 @@ fun SettingsScreen(
                                         bytes = lyricsBytes,
                                         limit = viewModel.lyricsLimit,
                                         onClear = { confirmClearLyrics = true },
+                                    ),
+                                storage = appStorage,
+                                actions =
+                                    StorageActions(
+                                        onClearLocalCovers = { confirmClearLocalCovers = true },
+                                        onClearTempFiles = viewModel::clearTempFiles,
+                                        onOpenDownloads = { section = SettingsSection.DOWNLOADS },
                                     ),
                             )
                         SettingsSection.BACKUP ->
@@ -387,6 +431,17 @@ private sealed interface MoveTarget {
     data class SingleDownload(val songId: String) : MoveTarget
 }
 
+/** A swipe action in a word or two, for the one-line summary on the main list. */
+private fun SwipeAction.short(): String =
+    when (this) {
+        SwipeAction.QUEUE -> "Queue"
+        SwipeAction.PLAY_NEXT -> "Play next"
+        SwipeAction.FAVORITE -> "Favorites"
+        SwipeAction.ADD_TO_PLAYLIST -> "Playlist"
+        SwipeAction.REMOVE -> "Remove"
+        SwipeAction.OFF -> "Off"
+    }
+
 private fun localMusicSummary(
     folders: Int,
     tracks: Int,
@@ -404,6 +459,7 @@ private class SettingsSummary(
     val accent: String,
     val localMusic: String,
     val gestures: String,
+    val streaming: String,
     val storage: String,
     val downloads: String,
     val backup: String,
@@ -416,8 +472,6 @@ private fun SettingsList(
     summary: SettingsSummary,
     palette: com.clibeats.presentation.theme.ThemePalette,
     shownDark: Boolean,
-    highQualityStreaming: Boolean,
-    onHighQualityChange: (Boolean) -> Unit,
     onOpen: (SettingsSection) -> Unit,
 ) {
     Column(
@@ -438,7 +492,6 @@ private fun SettingsList(
             palette = palette,
             shownDark = shownDark,
             theme = summary.theme,
-            accent = summary.accent,
             onClick = { onOpen(SettingsSection.APPEARANCE) },
         )
         SettingsGroup(
@@ -446,13 +499,9 @@ private fun SettingsList(
             rows =
                 listOf(
                     {
-                        SettingsSwitchRow(
-                            icon = Icons.Outlined.GraphicEq,
-                            title = "High quality streaming",
-                            summary = "Prefer high-bitrate audio (uses more data)",
-                            checked = highQualityStreaming,
-                            onCheckedChange = onHighQualityChange,
-                        )
+                        SettingsNavRow(Icons.Outlined.GraphicEq, "Streaming quality", summary.streaming) {
+                            onOpen(SettingsSection.STREAMING)
+                        }
                     },
                     {
                         SettingsNavRow(Icons.Outlined.Swipe, "Gestures", summary.gestures) {
@@ -495,7 +544,7 @@ private fun SettingsList(
                         SettingsNavRow(
                             Icons.Outlined.SystemUpdate,
                             "Updates",
-                            "CLIBeats v${BuildConfig.VERSION_NAME} \u00b7 check for a new version",
+                            "v${BuildConfig.VERSION_NAME} \u00b7 check for updates",
                         ) { onOpen(SettingsSection.UPDATES) }
                     },
                 ),
@@ -504,13 +553,12 @@ private fun SettingsList(
     }
 }
 
-/** The current theme, big, at the top of Settings: its colours, name and accent; opens Appearance. */
+/** Appearance, big, at the top of Settings: the theme's colours and name; opens Theme, Widgets and Fonts. */
 @Composable
 private fun ThemeCard(
     palette: com.clibeats.presentation.theme.ThemePalette,
     shownDark: Boolean,
     theme: String,
-    accent: String,
     onClick: () -> Unit,
 ) {
     val accentColor = LocalAccentColor.current
@@ -521,7 +569,7 @@ private fun ThemeCard(
                 .clip(SettingsShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(1.dp, accentColor, SettingsShape)
-                .clickable(role = Role.Button, onClickLabel = "Change theme", onClick = onClick)
+                .clickable(role = Role.Button, onClickLabel = "Open appearance", onClick = onClick)
                 .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -535,15 +583,17 @@ private fun ThemeCard(
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "> THEME",
+                text = "> APPEARANCE",
                 style = MaterialTheme.typography.titleMedium,
                 color = accentColor,
             )
             Text(text = theme, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                text = "Accent: $accent \u00b7 tap to change colours",
+                text = "Theme, widgets & fonts",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Text(text = "[ OPEN ]", style = MaterialTheme.typography.labelMedium, color = accentColor)
