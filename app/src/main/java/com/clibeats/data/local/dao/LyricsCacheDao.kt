@@ -22,7 +22,10 @@ interface LyricsCacheDao {
     @Query("SELECT COUNT(*) FROM lyrics_cache WHERE synced_lrc IS NOT NULL")
     fun countFlow(): Flow<Int>
 
-    @Query("SELECT COALESCE(SUM(LENGTH(CAST(synced_lrc AS BLOB))), 0) FROM lyrics_cache")
+    @Query(
+        "SELECT COALESCE(SUM(COALESCE(LENGTH(CAST(synced_lrc AS BLOB)), 0) + " +
+            "COALESCE(LENGTH(CAST(plain_lyrics AS BLOB)), 0)), 0) FROM lyrics_cache",
+    )
     fun sizeBytesFlow(): Flow<Long>
 
     /** Keeps the [keep] most recent songs' lyrics; downloaded songs always keep theirs. */

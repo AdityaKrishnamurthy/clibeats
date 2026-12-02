@@ -116,6 +116,8 @@ fun SettingsScreen(
     var confirmClearArtwork by remember { mutableStateOf(false) }
     var confirmClearSongs by remember { mutableStateOf(false) }
     var confirmClearLyrics by remember { mutableStateOf(false) }
+    var confirmClearLocalCovers by remember { mutableStateOf(false) }
+    val appStorage by viewModel.appStorage.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
 
@@ -158,6 +160,17 @@ fun SettingsScreen(
             confirmLabel = "Clear",
             onConfirm = viewModel::clearLyrics,
             onDismiss = { confirmClearLyrics = false },
+        )
+    }
+    if (confirmClearLocalCovers) {
+        CliConfirmDialog(
+            command = "rm -r covers/local",
+            message =
+                "Delete the covers taken from your music files (${formatSize(appStorage?.localCovers ?: 0L)})? " +
+                    "Your files aren't touched; the covers are read from them again right away, smaller.",
+            confirmLabel = "Clear",
+            onConfirm = viewModel::clearLocalCovers,
+            onDismiss = { confirmClearLocalCovers = false },
         )
     }
     if (confirmClearArtwork) {
@@ -243,6 +256,8 @@ fun SettingsScreen(
     // The main list, or one section's page over it. Back (or tapping Settings again) returns to the list.
     var section by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
     LaunchedEffect(section) { if (section == null) viewModel.clearMoveMessage() }
+    // Measured on opening Settings and again whenever a cache or the lyrics change (e.g. after a Clear).
+    LaunchedEffect(cacheUsage, lyricsBytes, downloadedBytes) { viewModel.refreshStorage() }
     BackHandler(enabled = section != null) { section = null }
     LaunchedEffect(backToListRequested) {
         if (backToListRequested) {
@@ -275,9 +290,8 @@ fun SettingsScreen(
                             "Swipe right: ${gestures.songSwipeRight.label} \u00b7 " +
                                 "left: ${gestures.songSwipeLeft.label}",
                         storage =
-                            formatSize(cacheUsage.artworkBytes + cacheUsage.songBytes + lyricsBytes) +
-                                " used \u00b7 songs ${formatMb(uiState.cacheMaxMb)}, " +
-                                "covers ${formatMb(artworkCacheMb)}",
+                            appStorage?.let { "${formatSize(it.total)} used · ${formatSize(it.clearable)} clearable" }
+                                ?: (formatSize(cacheUsage.artworkBytes + cacheUsage.songBytes + lyricsBytes) + " used"),
                         downloads =
                             if (downloadedItems.isEmpty()) {
                                 "Nothing downloaded yet"
@@ -340,6 +354,13 @@ fun SettingsScreen(
                                         bytes = lyricsBytes,
                                         limit = viewModel.lyricsLimit,
                                         onClear = { confirmClearLyrics = true },
+                                    ),
+                                storage = appStorage,
+                                actions =
+                                    StorageActions(
+                                        onClearLocalCovers = { confirmClearLocalCovers = true },
+                                        onClearTempFiles = viewModel::clearTempFiles,
+                                        onOpenDownloads = { section = SettingsSection.DOWNLOADS },
                                     ),
                             )
                         SettingsSection.BACKUP ->

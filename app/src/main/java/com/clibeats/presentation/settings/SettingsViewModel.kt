@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
 
+@Suppress("LargeClass")
 @HiltViewModel
 class SettingsViewModel
     @Inject
@@ -47,7 +48,40 @@ class SettingsViewModel
         private val playbackRepository: PlaybackRepository? = null,
         private val downloadManager: TrackDownloadManager? = null,
         private val onlineLyrics: com.clibeats.data.lyrics.online.OnlineLyricsRepository? = null,
+        private val storageInspector: com.clibeats.data.cache.AppStorageInspector? = null,
     ) : ViewModel() {
+        private val _appStorage = MutableStateFlow<com.clibeats.data.cache.AppStorage?>(null)
+
+        /** Everything the app takes on the phone (Android's App info total, split up); null until measured. */
+        val appStorage: StateFlow<com.clibeats.data.cache.AppStorage?> = _appStorage.asStateFlow()
+
+        /** Measures the app's storage again (opening Storage & cache, after clearing something). */
+        fun refreshStorage() {
+            val inspector = storageInspector ?: return
+            viewModelScope.launch {
+                runCatching { mediaCaches?.refreshUsage() }
+                _appStorage.value = runCatching { inspector.measure(lyricsBytes.value) }.getOrNull()
+            }
+        }
+
+        /** Deletes covers taken from local files and rescans, which reads them again (smaller). */
+        fun clearLocalCovers() {
+            viewModelScope.launch {
+                storageInspector?.clearLocalCovers()
+                refreshStorage()
+                // Songs whose cover file is gone have it read again from the file.
+                scanAllFolders()
+                refreshStorage()
+            }
+        }
+
+        fun clearTempFiles() {
+            viewModelScope.launch {
+                storageInspector?.clearTempFiles()
+                refreshStorage()
+            }
+        }
+
         /** Saved lyrics: songs, bytes, and the most kept (downloaded songs always keep theirs). */
         val lyricsCount: StateFlow<Int> =
             (onlineLyrics?.savedCount ?: flowOf(0)).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 0)

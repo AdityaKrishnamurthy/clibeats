@@ -192,7 +192,11 @@ class LocalMusicScanner
                             }
                             // Every song now points at the new cover folder; drop the pre-2.3 copies.
                             runCatching { File(context.filesDir, ARTWORK_DIR).deleteRecursively() }
+                            // Covers of edited or removed songs that were left behind.
+                            runCatching { artworkCache.deleteUnused(found.map { it.artworkUrl }) }
                         }
+                        // Covers saved full size by older versions shrink once (same files, same URLs).
+                        runCatching { artworkCache.shrinkSaved() }
                         val keepPlaylistIds = HashSet<String>()
                         listings.forEach { (treeUri, listing) ->
                             val pathToId =
