@@ -67,11 +67,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clibeats.BuildConfig
+import com.clibeats.domain.model.SwipeAction
 import com.clibeats.presentation.component.CliConfirmDialog
 import com.clibeats.presentation.theme.CliBeatsThemeMode
 import com.clibeats.presentation.theme.LocalAccentColor
@@ -292,8 +294,8 @@ fun SettingsScreen(
                         accent = uiState.accentColor.displayName,
                         localMusic = localMusicSummary(localFolders.size, localTrackCount),
                         gestures =
-                            "Swipe right: ${gestures.songSwipeRight.label} \u00b7 " +
-                                "left: ${gestures.songSwipeLeft.label}",
+                            "Right: ${gestures.songSwipeRight.short()} \u00b7 " +
+                                "Left: ${gestures.songSwipeLeft.short()}",
                         streaming = "Wi-Fi: ${wifiStreamQuality.label} \u00b7 Mobile: ${mobileStreamQuality.label}",
                         storage =
                             appStorage?.let { "${formatSize(it.total)} used · ${formatSize(it.clearable)} clearable" }
@@ -429,6 +431,17 @@ private sealed interface MoveTarget {
     data class SingleDownload(val songId: String) : MoveTarget
 }
 
+/** A swipe action in a word or two, for the one-line summary on the main list. */
+private fun SwipeAction.short(): String =
+    when (this) {
+        SwipeAction.QUEUE -> "Queue"
+        SwipeAction.PLAY_NEXT -> "Play next"
+        SwipeAction.FAVORITE -> "Favorites"
+        SwipeAction.ADD_TO_PLAYLIST -> "Playlist"
+        SwipeAction.REMOVE -> "Remove"
+        SwipeAction.OFF -> "Off"
+    }
+
 private fun localMusicSummary(
     folders: Int,
     tracks: Int,
@@ -479,7 +492,6 @@ private fun SettingsList(
             palette = palette,
             shownDark = shownDark,
             theme = summary.theme,
-            accent = summary.accent,
             onClick = { onOpen(SettingsSection.APPEARANCE) },
         )
         SettingsGroup(
@@ -532,7 +544,7 @@ private fun SettingsList(
                         SettingsNavRow(
                             Icons.Outlined.SystemUpdate,
                             "Updates",
-                            "CLIBeats v${BuildConfig.VERSION_NAME} \u00b7 check for a new version",
+                            "v${BuildConfig.VERSION_NAME} \u00b7 check for updates",
                         ) { onOpen(SettingsSection.UPDATES) }
                     },
                 ),
@@ -541,13 +553,12 @@ private fun SettingsList(
     }
 }
 
-/** The current theme, big, at the top of Settings: its colours, name and accent; opens Appearance. */
+/** Appearance, big, at the top of Settings: the theme's colours and name; opens Theme, Widgets and Fonts. */
 @Composable
 private fun ThemeCard(
     palette: com.clibeats.presentation.theme.ThemePalette,
     shownDark: Boolean,
     theme: String,
-    accent: String,
     onClick: () -> Unit,
 ) {
     val accentColor = LocalAccentColor.current
@@ -558,7 +569,7 @@ private fun ThemeCard(
                 .clip(SettingsShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(1.dp, accentColor, SettingsShape)
-                .clickable(role = Role.Button, onClickLabel = "Change theme", onClick = onClick)
+                .clickable(role = Role.Button, onClickLabel = "Open appearance", onClick = onClick)
                 .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -572,15 +583,17 @@ private fun ThemeCard(
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "> THEME",
+                text = "> APPEARANCE",
                 style = MaterialTheme.typography.titleMedium,
                 color = accentColor,
             )
             Text(text = theme, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                text = "Accent: $accent \u00b7 tap to change colours",
+                text = "Theme, widgets & fonts",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Text(text = "[ OPEN ]", style = MaterialTheme.typography.labelMedium, color = accentColor)
