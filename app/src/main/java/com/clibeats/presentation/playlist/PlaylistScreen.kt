@@ -210,8 +210,6 @@ fun PlaylistScreen(
                             onSwipeRight = trackActions::swipeRight,
                             onSwipeLeft = trackActions::swipeLeft,
                             selection = selection,
-                            headerAction =
-                                clearAllAction(tracks.isNotEmpty()) { pendingClear = ClearTarget.DOWNLOADED },
                             downloadedIds = downloadedIds,
                             downloads = downloads,
                             playingTrackId = playingId,
@@ -337,23 +335,18 @@ fun PlaylistScreen(
                 when (target) {
                     ClearTarget.FAVORITES -> "clear --favorites"
                     ClearTarget.MOST_PLAYED -> "clear --most-played"
-                    ClearTarget.DOWNLOADED -> "rm -r downloads/"
                 },
             message =
                 when (target) {
                     ClearTarget.FAVORITES -> "Remove every song from ♥ Favorites?"
                     ClearTarget.MOST_PLAYED ->
                         "Reset Most Played? It starts counting again from now. Your listening history is kept."
-                    ClearTarget.DOWNLOADED ->
-                        "Delete every downloaded song? The files are removed from your phone and the songs " +
-                            "stream again when played."
                 },
             confirmLabel = "Clear all",
             onConfirm = {
                 when (target) {
                     ClearTarget.FAVORITES -> viewModel.clearFavorites()
                     ClearTarget.MOST_PLAYED -> viewModel.clearMostPlayed()
-                    ClearTarget.DOWNLOADED -> viewModel.clearAllDownloaded()
                 }
             },
             onDismiss = { pendingClear = null },
@@ -513,7 +506,7 @@ private fun ChangeCoverDialog(
     )
 }
 
-private enum class ClearTarget { FAVORITES, MOST_PLAYED, DOWNLOADED }
+private enum class ClearTarget { FAVORITES, MOST_PLAYED }
 
 /** Orders offered by the sort button in a playlist. */
 internal enum class SongSort(

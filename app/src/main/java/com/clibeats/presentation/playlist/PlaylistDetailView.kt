@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
@@ -49,6 +50,9 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -178,6 +182,11 @@ fun PlaylistDetailView(
     LaunchedEffect(tracks) { selectedIds = selectedIds intersect tracks.mapTo(HashSet()) { it.id } }
     val selecting = selectedIds.isNotEmpty()
     BackHandler(enabled = selecting) { selectedIds = emptySet() }
+    // Reorder mode: only after tapping REORDER do the songs get ≡ handles (and can be dragged).
+    val canReorder = onReorder != null && tracks.size > 1
+    var reordering by remember(title) { mutableStateOf(false) }
+    if (!canReorder) reordering = false
+    BackHandler(enabled = reordering && !selecting) { reordering = false }
     // Selecting: a sideways swipe (e.g. over the action bar) must not flip to the next tab.
     LockTabSwipe(selecting)
     val selectedTracks = ordered.filter { it.id in selectedIds }
@@ -259,31 +268,45 @@ fun PlaylistDetailView(
         // Songs still waiting to download (Downloaded) can't play yet, so PLAY / SHUFFLE leave them out.
         val playable = if (playAll) ordered.filter { it.id !in pendingIds || it.id in downloadedIds } else emptyList()
         val actions =
-            if (playable.isEmpty()) {
-                headerActions
-            } else {
-                listOf(
-                    "[ ▶ PLAY ]" to { onTrackClick(playable, 0) },
-                    "[ ⤨ SHUFFLE ]" to { onTrackClick(playable.shuffled(), 0) },
-                ) + headerActions
+            when {
+                reordering ->
+                    listOf(ListAction("DONE", Icons.Outlined.Check, highlighted = true) { reordering = false })
+                else ->
+                    buildList {
+                        if (playable.isNotEmpty()) {
+                            add(ListAction("PLAY", Icons.Outlined.PlayArrow) { onTrackClick(playable, 0) })
+                            add(ListAction("SHUFFLE", Icons.Outlined.Shuffle) { onTrackClick(playable.shuffled(), 0) })
+                        }
+                        if (canReorder) {
+                            add(
+                                ListAction("REORDER", Icons.Outlined.SwapVert) {
+                                    query = ""
+                                    reordering = true
+                                },
+                            )
+                        }
+                        headerActions.forEach { (label, onClick) ->
+                            add(ListAction(label.removePrefix("[ ").removeSuffix(" ]"), null, onClick = onClick))
+                        }
+                    }
             }
         if (actions.isNotEmpty() && !selecting) {
             // Wraps to a second line when the labels don't fit (e.g. next to SAVE AS APP PLAYLIST).
             FlowRow(modifier = Modifier.padding(horizontal = 4.dp)) {
-                actions.forEach { (label, onClick) ->
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = accent,
-                        modifier =
-                            Modifier
-                                .clickable(onClick = onClick)
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                    )
-                }
+                actions.forEach { ListActionButton(it, accent) }
             }
         }
-        if (tracks.size > 1) PlaylistSearchField(query = query, onQueryChange = { query = it })
+        if (reordering) {
+            Text(
+                text = "Drag ≡ to move a song. Tap DONE when finished.",
+                style = MaterialTheme.typography.labelSmall,
+                color = CliBeatsTextSecondary,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        } else if (tracks.size > 1) {
+            PlaylistSearchField(query = query, onQueryChange = { query = it })
+        }
 
         fun statusOf(track: Track): String? =
             when (val status = downloads[track.id]) {
@@ -331,6 +354,28 @@ fun PlaylistDetailView(
                         color = CliBeatsTextSecondary,
                     )
                 }
+            // Reorder mode: the whole list (the search is cleared), with ≡ handles to drag.
+            reordering && onReorder != null ->
+                ReorderableList(
+                    items = ordered,
+                    itemId = { it.id },
+                    onReorder = { _, _, reordered -> onReorder(reordered) },
+                    scrollToTopRequest = sortCount,
+                ) { track, _ ->
+                    SongRow(
+                        track = track,
+                        // Hold the cover (or drag ≡) to move the song; taps don't play while reordering.
+                        art = {
+                            TrackArtwork(
+                                artworkUrl = track.artworkUrl,
+                                size = rowView.artSize,
+                                modifier = if (selecting) Modifier else Modifier.artworkHandle {},
+                            )
+                        },
+                        onClick = {},
+                        actions = { DragHandle() },
+                    )
+                }
             rowView.isGrid ->
                 SongGrid(
                     tracks = filtered,
@@ -340,29 +385,6 @@ fun PlaylistDetailView(
                     onClick = { track -> if (selecting) toggle(track) else play(track) },
                     onLongPress = { track -> toggle(track) },
                 )
-            // Dragging only makes sense on the whole list, not a filtered part of it.
-            onReorder != null && !searching ->
-                ReorderableList(
-                    items = ordered,
-                    itemId = { it.id },
-                    onReorder = { _, _, reordered -> onReorder(reordered) },
-                    scrollToTopRequest = sortCount,
-                ) { track, _ ->
-                    SongRow(
-                        track = track,
-                        // Hold the cover (or drag ≡) to move the song; a quick tap on the cover still plays it.
-                        art = {
-                            TrackArtwork(
-                                artworkUrl = track.artworkUrl,
-                                size = rowView.artSize,
-                                modifier =
-                                    if (selecting) Modifier else Modifier.artworkHandle { play(track) },
-                            )
-                        },
-                        onClick = { if (!isAnyDragging) play(track) },
-                        actions = { DragHandle() },
-                    )
-                }
             else ->
                 LazyColumn(
                     state = fixedListState,
@@ -723,3 +745,37 @@ private fun SongGrid(
 }
 
 private const val SELECTED_TILE_ALPHA = 0.18f
+
+/** A button above the songs: an icon (when it has one) and its label in the terminal style. */
+private class ListAction(
+    val label: String,
+    val icon: ImageVector?,
+    val highlighted: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun ListActionButton(
+    action: ListAction,
+    accent: Color,
+) {
+    val shape = RoundedCornerShape(4.dp)
+    Row(
+        modifier =
+            Modifier
+                .padding(horizontal = 4.dp, vertical = 6.dp)
+                .clip(shape)
+                .then(
+                    if (action.highlighted) Modifier.background(accent.copy(alpha = 0.18f)) else Modifier,
+                ).border(1.dp, accent.copy(alpha = if (action.highlighted) 0.9f else 0.45f), shape)
+                .clickable(role = Role.Button, onClick = action.onClick)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        action.icon?.let {
+            Icon(imageVector = it, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text = action.label, style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1)
+    }
+}
