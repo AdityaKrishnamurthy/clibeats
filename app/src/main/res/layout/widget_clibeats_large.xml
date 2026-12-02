@@ -67,18 +67,14 @@
                 android:textSize="10sp"
                 android:typeface="monospace" />
 
-            <TextView
-                android:id="@+id/widget_output_badge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+            <ImageView
+                android:id="@+id/widget_output_icon"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
                 android:layout_marginStart="8dp"
-                android:ellipsize="end"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="[ SPEAKER ]"
-                android:textColor="#A8A8A8"
-                android:textSize="10sp"
-                android:typeface="monospace" />
+                android:contentDescription="@string/widget_output_desc"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_widget_output_speaker" />
         </LinearLayout>
 
         <!-- Artwork + title / artist / codec -->

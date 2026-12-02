@@ -176,6 +176,7 @@ class WidgetUpdateCoordinator
                 isPlaying = playback.isPlaying,
                 isLiked = track != null && track.id in likedIds,
                 outputLabel = outputBadgeLabel(output),
+                outputIconName = output.toWidgetOutputIcon().name,
                 upNextLabel = upNext?.let { "${it.title} · ${it.artist}" }.orEmpty(),
                 wallpaperPrimaryArgb = chrome.wallpaper.primary,
                 wallpaperSecondaryArgb = chrome.wallpaper.secondary,
@@ -280,4 +281,11 @@ class WidgetUpdateCoordinator
                 AudioOutput.Kind.BLUETOOTH -> output.name.ifBlank { "BT" }.take(OUTPUT_MAX_CHARS).uppercase()
                 AudioOutput.Kind.OTHER -> output.name.ifBlank { "EXT" }.take(OUTPUT_MAX_CHARS).uppercase()
             }
+    }
+
+internal fun AudioOutput.toWidgetOutputIcon(): WidgetOutputIcon =
+    when (kind) {
+        AudioOutput.Kind.BLUETOOTH -> WidgetOutputIcon.BLUETOOTH
+        AudioOutput.Kind.WIRED -> WidgetOutputIcon.HEADPHONES
+        AudioOutput.Kind.PHONE, AudioOutput.Kind.OTHER -> WidgetOutputIcon.SPEAKER
     }
