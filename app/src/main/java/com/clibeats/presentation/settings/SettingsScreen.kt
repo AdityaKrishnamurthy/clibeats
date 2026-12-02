@@ -119,6 +119,8 @@ fun SettingsScreen(
     var confirmClearLocalCovers by remember { mutableStateOf(false) }
     val appStorage by viewModel.appStorage.collectAsStateWithLifecycle()
     val waveformColor by viewModel.waveformColor.collectAsStateWithLifecycle()
+    val mobileStreamQuality by viewModel.mobileStreamQuality.collectAsStateWithLifecycle()
+    val wifiStreamQuality by viewModel.wifiStreamQuality.collectAsStateWithLifecycle()
     val waveformHideControls by viewModel.waveformHideControls.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -292,6 +294,7 @@ fun SettingsScreen(
                         gestures =
                             "Swipe right: ${gestures.songSwipeRight.label} \u00b7 " +
                                 "left: ${gestures.songSwipeLeft.label}",
+                        streaming = "Wi-Fi: ${wifiStreamQuality.label} \u00b7 Mobile: ${mobileStreamQuality.label}",
                         storage =
                             appStorage?.let { "${formatSize(it.total)} used · ${formatSize(it.clearable)} clearable" }
                                 ?: (formatSize(cacheUsage.artworkBytes + cacheUsage.songBytes + lyricsBytes) + " used"),
@@ -305,8 +308,6 @@ fun SettingsScreen(
                     ),
                 palette = themePalette,
                 shownDark = uiState.themeMode.resolve(isSystemInDarkTheme()) != CliBeatsThemeMode.LIGHT,
-                highQualityStreaming = uiState.highQualityStreaming,
-                onHighQualityChange = viewModel::setHighQualityStreaming,
                 onOpen = { section = it },
             )
         } else {
@@ -349,6 +350,13 @@ fun SettingsScreen(
                                 onAddFolder = { pickFolder.launch(null) },
                                 onRemoveFolder = { folderToRemove = it },
                                 onRescan = viewModel::rescanLocalMusic,
+                            )
+                        SettingsSection.STREAMING ->
+                            StreamingSettingsBlock(
+                                wifi = wifiStreamQuality,
+                                mobile = mobileStreamQuality,
+                                onWifiChange = viewModel::setWifiStreamQuality,
+                                onMobileChange = viewModel::setMobileStreamQuality,
                             )
                         SettingsSection.GESTURES -> GesturesSettingsBlock(gesturesViewModel)
                         SettingsSection.STORAGE ->
@@ -438,6 +446,7 @@ private class SettingsSummary(
     val accent: String,
     val localMusic: String,
     val gestures: String,
+    val streaming: String,
     val storage: String,
     val downloads: String,
     val backup: String,
@@ -450,8 +459,6 @@ private fun SettingsList(
     summary: SettingsSummary,
     palette: com.clibeats.presentation.theme.ThemePalette,
     shownDark: Boolean,
-    highQualityStreaming: Boolean,
-    onHighQualityChange: (Boolean) -> Unit,
     onOpen: (SettingsSection) -> Unit,
 ) {
     Column(
@@ -480,13 +487,9 @@ private fun SettingsList(
             rows =
                 listOf(
                     {
-                        SettingsSwitchRow(
-                            icon = Icons.Outlined.GraphicEq,
-                            title = "High quality streaming",
-                            summary = "Prefer high-bitrate audio (uses more data)",
-                            checked = highQualityStreaming,
-                            onCheckedChange = onHighQualityChange,
-                        )
+                        SettingsNavRow(Icons.Outlined.GraphicEq, "Streaming quality", summary.streaming) {
+                            onOpen(SettingsSection.STREAMING)
+                        }
                     },
                     {
                         SettingsNavRow(Icons.Outlined.Swipe, "Gestures", summary.gestures) {

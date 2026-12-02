@@ -9,7 +9,8 @@
 
 package com.clibeats.data.provider.youtube
 
-import com.clibeats.data.preferences.AppPreferences
+import com.clibeats.domain.model.MEDIUM_MAX_BPS
+import com.clibeats.domain.model.StreamTier
 import com.clibeats.util.DiagnosticLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -33,7 +34,6 @@ class NewPipeExtractorResolver
     @Inject
     constructor(
         private val okHttpClient: OkHttpClient,
-        private val appPreferences: AppPreferences,
     ) {
         private val isInitialized = AtomicBoolean(false)
 
@@ -79,7 +79,7 @@ class NewPipeExtractorResolver
             rawId: String,
             traceId: String,
             /** Downloads: the best stream even when Data saver is on. */
-            forceHighQuality: Boolean = false,
+            tier: StreamTier = StreamTier.HIGH,
         ): ExtractedStreamInfo? =
             withContext(Dispatchers.IO) {
                 ensureInitialized()
@@ -95,16 +95,18 @@ class NewPipeExtractorResolver
                         return@withContext null
                     }
 
-                    val isHighQuality = forceHighQuality || appPreferences.highQualityStreaming.first()
                     val candidatePool = audioStreams
-                    // High quality: highest bitrate. Data saver: lowest *known* bitrate (unknown is reported as <= 0).
+                    // High: highest bitrate. Low: lowest *known* bitrate (unknown is reported as <= 0). Medium: the
+                    // best one up to MEDIUM_MAX_BPS (averageBitrate is in kbps), else the lowest.
                     val known = candidatePool.filter { it.averageBitrate > 0 }.ifEmpty { candidatePool }
                     val selectedStream =
-                        if (isHighQuality) {
-                            known.maxByOrNull { it.averageBitrate } ?: candidatePool.first()
-                        } else {
-                            known.minByOrNull { it.averageBitrate } ?: candidatePool.first()
-                        }
+                        when (tier) {
+                            StreamTier.HIGH -> known.maxByOrNull { it.averageBitrate }
+                            StreamTier.LOW -> known.minByOrNull { it.averageBitrate }
+                            StreamTier.MEDIUM ->
+                                known.filter { it.averageBitrate in 1..MEDIUM_MAX_BPS / 1000 }.maxByOrNull { it.averageBitrate }
+                                    ?: known.minByOrNull { it.averageBitrate }
+                        } ?: candidatePool.first()
                     val streamUrl = selectedStream.content
                     if (streamUrl.isBlank()) {
                         DiagnosticLogger.logPlayerResponse(traceId, "NEWPIPE_EXTRACTOR", "EMPTY_STREAM_URL")

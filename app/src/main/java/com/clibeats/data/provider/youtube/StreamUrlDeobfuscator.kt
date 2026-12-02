@@ -2,6 +2,8 @@
 
 package com.clibeats.data.provider.youtube
 
+import com.clibeats.domain.model.MEDIUM_MAX_BPS
+import com.clibeats.domain.model.StreamTier
 import com.clibeats.util.DiagnosticLogger
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -33,7 +35,7 @@ object StreamUrlDeobfuscator {
     fun extractAudioStream(
         streamingData: JsonElement,
         traceId: String,
-        highQuality: Boolean = true,
+        tier: StreamTier = StreamTier.HIGH,
     ): ExtractedStreamInfo? {
         val obj = runCatching { streamingData.jsonObject }.getOrNull() ?: return null
         val formats =
@@ -47,15 +49,21 @@ object StreamUrlDeobfuscator {
             DiagnosticLogger.logError(traceId, "STREAM_RESOLUTION_FAILED", "No audio formats in streamingData")
             return null
         }
+        val mp4First =
+            compareByDescending<JsonElement> { it.stringField("mimeType").contains("mp4", ignoreCase = true) }
         val bitrateComparator =
-            if (highQuality) {
-                compareByDescending<JsonElement> { it.bitrateOrZero() }
-                    .thenByDescending { it.stringField("mimeType").contains("mp4", ignoreCase = true) }
-            } else {
-                // Data saver: lowest known bitrate, unknown bitrates last.
-                compareBy<JsonElement> { if (it.bitrateOrZero() <= 0) 1 else 0 }
-                    .thenBy { it.bitrateOrZero() }
-                    .thenByDescending { it.stringField("mimeType").contains("mp4", ignoreCase = true) }
+            when (tier) {
+                StreamTier.HIGH -> compareByDescending<JsonElement> { it.bitrateOrZero() }.then(mp4First)
+                // Low: lowest known bitrate, unknown bitrates last.
+                StreamTier.LOW ->
+                    compareBy<JsonElement> { if (it.bitrateOrZero() <= 0) 1 else 0 }
+                        .thenBy { it.bitrateOrZero() }
+                        .then(mp4First)
+                // Medium: the best stream up to MEDIUM_MAX_BPS, then the smallest above it, unknown last.
+                StreamTier.MEDIUM ->
+                    compareBy<JsonElement> { mediumRank(it.bitrateOrZero()) }
+                        .thenBy { mediumOrder(it.bitrateOrZero()) }
+                        .then(mp4First)
             }
         audio.sortedWith(bitrateComparator).forEach { format ->
             deobfuscateStreamUrl(format, traceId)?.let { return it }
@@ -127,3 +135,14 @@ object StreamUrlDeobfuscator {
 
     private fun decode(str: String): String = runCatching { URLDecoder.decode(str, "UTF-8") }.getOrDefault(str)
 }
+
+/** Medium order: streams within the cap first, then bigger ones, then unknown bitrates. */
+private fun mediumRank(bitrate: Int): Int =
+    when {
+        bitrate <= 0 -> 2
+        bitrate <= MEDIUM_MAX_BPS -> 0
+        else -> 1
+    }
+
+/** Within the cap the biggest first; above it the smallest first. */
+private fun mediumOrder(bitrate: Int): Int = if (bitrate <= MEDIUM_MAX_BPS) -bitrate else bitrate

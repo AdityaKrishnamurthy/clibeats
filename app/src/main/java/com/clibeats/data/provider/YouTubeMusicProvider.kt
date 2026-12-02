@@ -11,7 +11,6 @@
 
 package com.clibeats.data.provider
 
-import com.clibeats.data.preferences.AppPreferences
 import com.clibeats.data.provider.api.InnerTubeApi
 import com.clibeats.data.provider.dto.BrowseRequest
 import com.clibeats.data.provider.dto.InnerTubeContext
@@ -43,6 +42,7 @@ import com.clibeats.data.provider.youtube.YouTubeClientStrategy
 import com.clibeats.domain.model.HomeItem
 import com.clibeats.domain.model.PlaybackException
 import com.clibeats.domain.model.Playlist
+import com.clibeats.domain.model.StreamTier
 import com.clibeats.domain.model.Track
 import com.clibeats.domain.provider.MusicProvider
 import com.clibeats.domain.provider.ProviderId
@@ -63,8 +63,8 @@ class YouTubeMusicProvider
         private val poTokenGenerator: PoTokenGenerator,
         private val streamCacheManager: StreamCacheManager,
         private val newPipeExtractorResolver: NewPipeExtractorResolver,
-        /** Settings -> Audio Quality (High quality / Data saver); null in tests means high quality. */
-        private val appPreferences: AppPreferences? = null,
+        /** Settings → Streaming quality with the network in use; null in tests means high. */
+        private val qualityPolicy: com.clibeats.data.network.StreamQualityPolicy? = null,
     ) : MusicProvider {
         override val providerId: String = "youtube_music"
         override val displayName: String = "YouTube Music"
@@ -225,14 +225,14 @@ class YouTubeMusicProvider
 
             // Every path follows the Audio Quality setting (the fast path used to always pick the best stream,
             // so Data saver was ignored); downloads always want the best.
-            val streamingHigh = appPreferences?.highQualityStreaming?.first() ?: true
-            val highQuality = forDownload || streamingHigh
-            // Downloads share the playback stream when that's already the best one (no second lookup); with Data
-            // saver on, they keep their own best-quality entry.
-            val separateEntry = forDownload && !streamingHigh
+            val streamingTier = qualityPolicy?.tierNow() ?: StreamTier.HIGH
+            val tier = if (forDownload) StreamTier.HIGH else streamingTier
+            // One cached URL per quality: downloads share the best one with High streaming (no second lookup),
+            // and a quality change never reuses a URL picked for another quality.
+            val variant = if (tier == StreamTier.HIGH) "" else tier.name.lowercase()
 
             // 1. Check cache
-            val cached = streamCacheManager.get(providerId, rawId, separateEntry = separateEntry)
+            val cached = streamCacheManager.get(providerId, rawId, variant)
             if (cached != null) {
                 DiagnosticLogger.logStreamUrlResolved(
                     traceId = traceId,
@@ -249,21 +249,21 @@ class YouTubeMusicProvider
                 resolveWithInnerTube(
                     rawId = rawId,
                     traceId = traceId,
-                    options = StreamExtractOptions(highQuality = highQuality),
+                    options = StreamExtractOptions(tier = tier),
                     clients = listOf(YouTubeClientStrategy.PRIMARY),
                     timeoutMs = FAST_PATH_TIMEOUT_MS,
                     poTokenResult = null,
                 )
             if (fast.info != null) {
-                recordStreamSuccess(streamCacheManager, providerId, traceId, rawId, fast.info, separateEntry)
+                recordStreamSuccess(streamCacheManager, providerId, traceId, rawId, fast.info, variant)
                 return ProviderResult.Success(fast.info.url)
             }
 
             // 3. Secondary: NewPipeExtractor v0.27.1 maintained extraction
             val newPipeExtracted =
-                newPipeExtractorResolver.resolveStream(rawId, traceId, forceHighQuality = forDownload)
+                newPipeExtractorResolver.resolveStream(rawId, traceId, tier = tier)
             if (newPipeExtracted != null) {
-                recordStreamSuccess(streamCacheManager, providerId, traceId, rawId, newPipeExtracted, separateEntry)
+                recordStreamSuccess(streamCacheManager, providerId, traceId, rawId, newPipeExtracted, variant)
                 return ProviderResult.Success(newPipeExtracted.url)
             }
 
@@ -273,13 +273,13 @@ class YouTubeMusicProvider
                 resolveWithInnerTube(
                     rawId = rawId,
                     traceId = traceId,
-                    options = StreamExtractOptions(highQuality = highQuality),
+                    options = StreamExtractOptions(tier = tier),
                     clients = YouTubeClientStrategy.FALLBACK_CHAIN,
                     timeoutMs = FULL_PATH_TIMEOUT_MS,
                     poTokenResult = poTokenResult,
                 )
             if (full.info != null) {
-                recordStreamSuccess(streamCacheManager, providerId, traceId, rawId, full.info, separateEntry)
+                recordStreamSuccess(streamCacheManager, providerId, traceId, rawId, full.info, variant)
                 return ProviderResult.Success(full.info.url)
             }
 
@@ -377,7 +377,7 @@ class YouTubeMusicProvider
                             StreamUrlDeobfuscator.extractAudioStream(
                                 streamingData = streamingData,
                                 traceId = traceId,
-                                highQuality = options.highQuality,
+                                tier = options.tier,
                             )
                         if (extracted != null) return@withTimeoutOrNull extracted
                         lastErrorMessage = "No playable audio format in player response"
@@ -388,12 +388,9 @@ class YouTubeMusicProvider
         }
 
         /** Bitrate (kbps) of the stream extracted for [trackId], if it's still cached. */
-        fun cachedBitrateKbps(
-            trackId: String,
-            separateEntry: Boolean = false,
-        ): Int? =
+        fun cachedBitrateKbps(trackId: String): Int? =
             streamCacheManager
-                .get(providerId, ProviderId.rawSourceId(providerId, trackId), separateEntry = separateEntry)
+                .latest(providerId, ProviderId.rawSourceId(providerId, trackId))
                 ?.bitrate
                 ?.takeIf { it > 0 }
                 ?.div(BITS_PER_KBIT)
@@ -413,7 +410,7 @@ class YouTubeMusicProvider
     }
 
 private data class StreamExtractOptions(
-    val highQuality: Boolean,
+    val tier: StreamTier,
 )
 
 private data class InnerTubeAttempt(
@@ -428,7 +425,7 @@ private fun recordStreamSuccess(
     traceId: String,
     rawId: String,
     extracted: ExtractedStreamInfo,
-    separateEntry: Boolean,
+    variant: String,
 ) {
     DiagnosticLogger.logStreamFormatSelected(
         traceId = traceId,
@@ -443,7 +440,7 @@ private fun recordStreamSuccess(
         mimeType = extracted.mimeType,
         expiresAtMs = extracted.expiresAtMs,
     )
-    streamCacheManager.put(providerId, rawId, extracted, separateEntry = separateEntry)
+    streamCacheManager.put(providerId, rawId, extracted, variant)
 }
 
 private const val BITS_PER_KBIT = 1000

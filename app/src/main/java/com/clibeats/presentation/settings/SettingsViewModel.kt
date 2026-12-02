@@ -281,6 +281,28 @@ class SettingsViewModel
             }
         }
 
+        val mobileStreamQuality: StateFlow<com.clibeats.domain.model.StreamQualityChoice> =
+            appPreferences.mobileStreamQuality.stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000L),
+                com.clibeats.domain.model.StreamQualityChoice.HIGH,
+            )
+
+        val wifiStreamQuality: StateFlow<com.clibeats.domain.model.StreamQualityChoice> =
+            appPreferences.wifiStreamQuality.stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000L),
+                com.clibeats.domain.model.StreamQualityChoice.HIGH,
+            )
+
+        fun setWifiStreamQuality(quality: com.clibeats.domain.model.StreamQualityChoice) {
+            viewModelScope.launch { appPreferences.setWifiStreamQuality(quality) }
+        }
+
+        fun setMobileStreamQuality(quality: com.clibeats.domain.model.StreamQualityChoice) {
+            viewModelScope.launch { appPreferences.setMobileStreamQuality(quality) }
+        }
+
         fun setHighQualityStreaming(enabled: Boolean) {
             viewModelScope.launch {
                 appPreferences.setHighQualityStreaming(enabled)

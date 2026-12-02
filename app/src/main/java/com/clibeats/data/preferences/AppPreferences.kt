@@ -47,6 +47,8 @@ class AppPreferences
             val ACTIVE_PROVIDER_ID = stringPreferencesKey("active_provider_id")
             val CACHE_MAX_MB = intPreferencesKey("cache_max_mb")
             val HIGH_QUALITY_STREAMING = booleanPreferencesKey("high_quality_streaming")
+            val MOBILE_STREAM_QUALITY = stringPreferencesKey("mobile_stream_quality")
+            val WIFI_STREAM_QUALITY = stringPreferencesKey("wifi_stream_quality")
             val LAST_QUEUE_INDEX = intPreferencesKey("last_queue_index")
             val LAST_PLAYBACK_POSITION = longPreferencesKey("last_playback_position")
             val SAVED_REPEAT_MODE = stringPreferencesKey("saved_repeat_mode")
@@ -412,6 +414,38 @@ class AppPreferences
             dataStore.edit {
                 it[Keys.LOCAL_MUSIC_TREE_URIS] = it[Keys.LOCAL_MUSIC_TREE_URIS].orEmpty() - uri
                 if (it[Keys.LOCAL_MUSIC_TREE_URI] == uri) it.remove(Keys.LOCAL_MUSIC_TREE_URI)
+            }
+        }
+
+        /**
+         * Settings → Streaming quality on mobile data. High by default; people who had
+         * turned high quality off before get Low.
+         */
+        val mobileStreamQuality: Flow<com.clibeats.domain.model.StreamQualityChoice> =
+            dataStore.data.map { prefs ->
+                com.clibeats.domain.model.StreamQualityChoice.fromStored(prefs[Keys.MOBILE_STREAM_QUALITY])
+                    ?: if (prefs[Keys.HIGH_QUALITY_STREAMING] == false) {
+                        com.clibeats.domain.model.StreamQualityChoice.LOW
+                    } else {
+                        com.clibeats.domain.model.StreamQualityChoice.HIGH
+                    }
+            }
+
+        /** Settings → Streaming quality on Wi-Fi: High by default. */
+        val wifiStreamQuality: Flow<com.clibeats.domain.model.StreamQualityChoice> =
+            dataStore.data.map { prefs ->
+                com.clibeats.domain.model.StreamQualityChoice.fromStored(prefs[Keys.WIFI_STREAM_QUALITY])
+                    ?: com.clibeats.domain.model.StreamQualityChoice.HIGH
+            }
+
+        suspend fun setWifiStreamQuality(quality: com.clibeats.domain.model.StreamQualityChoice) {
+            dataStore.edit { it[Keys.WIFI_STREAM_QUALITY] = quality.name }
+        }
+
+        suspend fun setMobileStreamQuality(quality: com.clibeats.domain.model.StreamQualityChoice) {
+            dataStore.edit {
+                it[Keys.MOBILE_STREAM_QUALITY] = quality.name
+                it[Keys.HIGH_QUALITY_STREAMING] = quality != com.clibeats.domain.model.StreamQualityChoice.LOW
             }
         }
 
