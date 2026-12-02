@@ -14,12 +14,15 @@ internal fun playingFromSource(state: PlaybackState): String? {
     }
 }
 
-/** A short pill under the artist: `LOSSLESS · FLAC` for lossless files, else e.g. `OPUS · 160K`. */
+/**
+ * A short pill under the artist: `LOSSLESS · FLAC` (16-bit), `HI-RES LOSSLESS · FLAC` (24-bit and up), else
+ * e.g. `OPUS · 160K`.
+ */
 internal fun qualityPill(state: PlaybackState): String? {
     val codec = state.codec?.uppercase() ?: return null
     val lossless = codec in LOSSLESS_CODECS
     return when {
-        lossless && (state.bitDepth ?: 0) >= HI_RES_BITS -> "HI-RES · $codec"
+        lossless && (state.bitDepth ?: 0) >= HI_RES_BITS -> "HI-RES LOSSLESS · $codec"
         lossless -> "LOSSLESS · $codec"
         (state.bitrateKbps ?: 0) > 0 -> "$codec · ${state.bitrateKbps}K"
         else -> codec
