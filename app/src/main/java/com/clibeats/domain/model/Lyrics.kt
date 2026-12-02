@@ -8,6 +8,9 @@ sealed interface Lyrics {
     /** Where they came from ("LyricsPlus · Apple", "LRCLIB", …); null for the song's own file. */
     val source: String?
 
+    /** Chosen by hand in the lyrics view's source list: kept for this song instead of the automatic pick. */
+    val pickedByUser: Boolean
+
     /**
      * Timed lyrics, lines in time order. [hasWordTiming] is true when lines carry per-word (or per-syllable)
      * times, as in enhanced LRC: `[00:09.73]<00:09.73>The <00:09.92>club`.
@@ -16,6 +19,7 @@ sealed interface Lyrics {
     data class Synced(
         val lines: List<LyricLine>,
         override val source: String? = null,
+        override val pickedByUser: Boolean = false,
     ) : Lyrics {
         val hasWordTiming: Boolean get() = lines.any { it.words.isNotEmpty() }
     }
@@ -28,8 +32,16 @@ sealed interface Lyrics {
         /** Per line of [text] (same indexes as `text.lines()`); null where there is none. */
         val translations: List<String?> = emptyList(),
         val pronunciations: List<String?> = emptyList(),
+        override val pickedByUser: Boolean = false,
     ) : Lyrics
 }
+
+/** The same lyrics, marked as picked by hand (or not). */
+fun Lyrics.withPicked(picked: Boolean): Lyrics =
+    when (this) {
+        is Lyrics.Synced -> copy(pickedByUser = picked)
+        is Lyrics.Plain -> copy(pickedByUser = picked)
+    }
 
 /**
  * One timed line. [endMs] is when its last word ends (word-timed lines) or when the next line starts.

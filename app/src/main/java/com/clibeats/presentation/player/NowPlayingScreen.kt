@@ -244,6 +244,7 @@ fun NowPlayingScreen(
     val showPronunciation by viewModel.showPronunciation.collectAsStateWithLifecycle()
     val extrasLoading by viewModel.extrasLoading.collectAsStateWithLifecycle()
     val lyricsOpen by viewModel.lyricsOpen.collectAsStateWithLifecycle()
+    val lyricsSources by viewModel.lyricsSources.collectAsStateWithLifecycle()
     val waveformColor by viewModel.waveformColor.collectAsStateWithLifecycle()
     val waveformHideControls by viewModel.waveformHideControls.collectAsStateWithLifecycle()
     val lyricsFont by viewModel.lyricsFont.collectAsStateWithLifecycle()
@@ -475,6 +476,16 @@ fun NowPlayingScreen(
                                         val p = lyricsProgress
                                         alpha = ((p - LYRICS_FADE_FROM) / (1f - LYRICS_FADE_FROM)).coerceIn(0f, 1f)
                                         translationY = (1f - p) * -LYRICS_SLIDE_DP.dp.toPx()
+                                    },
+                                sourceMenu =
+                                    if (track == null || track.providerId == "local") {
+                                        null
+                                    } else {
+                                        LyricsSourceMenu(
+                                            sources = lyricsSources?.takeIf { it.trackId == track.id },
+                                            onOpen = viewModel::loadLyricsSources,
+                                            onPick = viewModel::chooseLyricsSource,
+                                        )
                                     },
                             )
                         }

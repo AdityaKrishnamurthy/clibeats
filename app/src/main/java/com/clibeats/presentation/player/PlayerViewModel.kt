@@ -14,9 +14,11 @@ import com.clibeats.data.lyrics.online.OnlineLyricsResult
 import com.clibeats.data.preferences.AppPreferences
 import com.clibeats.domain.model.AudioOutput
 import com.clibeats.domain.model.Lyrics
+import com.clibeats.domain.model.LyricsProvider
 import com.clibeats.domain.model.PlaybackState
 import com.clibeats.domain.model.Playlist
 import com.clibeats.domain.model.RepeatMode
+import com.clibeats.domain.model.SourceStatus
 import com.clibeats.domain.model.Track
 import com.clibeats.domain.repository.LibraryRepository
 import com.clibeats.domain.repository.PlaybackRepository
@@ -41,6 +43,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -55,6 +58,12 @@ sealed interface SleepTimer {
 
     data object EndOfTrack : SleepTimer
 }
+
+/** Each lyrics service's answer for one song. */
+data class LyricsSources(
+    val trackId: String,
+    val statuses: Map<LyricsProvider, SourceStatus>,
+)
 
 /** The current song's lyrics, for the Now Playing lyrics view. */
 sealed interface LyricsState {
@@ -164,6 +173,51 @@ class PlayerViewModel
         /** The song whose lyrics have been asked for (opened), so they're looked up. */
         private val lyricsRequestedFor = MutableStateFlow<String?>(null)
 
+        /** Bumped after a source is picked in the lyrics view, so the lyrics are read again. */
+        private val lyricsReload = MutableStateFlow(0)
+
+        private val _lyricsSources = MutableStateFlow<LyricsSources?>(null)
+
+        /** Every lyrics service's answer for the playing song, once the source list has been opened. */
+        val lyricsSources: StateFlow<LyricsSources?> = _lyricsSources.asStateFlow()
+        private var sourcesJob: Job? = null
+
+        /** Asks every lyrics service about the playing song (for the source list in the lyrics view). */
+        @Suppress("ReturnCount")
+        fun loadLyricsSources() {
+            val track = playbackState.value.currentTrack ?: return
+            val repo = onlineLyrics ?: return
+            if (track.providerId == LOCAL_PROVIDER) return
+            val shown = _lyricsSources.value
+            if (shown?.trackId == track.id && sourcesJob?.isActive == true) return
+            if (shown?.trackId == track.id && shown.statuses.values.none { it == SourceStatus.Unreachable }) return
+            sourcesJob?.cancel()
+            sourcesJob =
+                viewModelScope.launch {
+                    repo.sourcesFor(track).collect { _lyricsSources.value = LyricsSources(track.id, it) }
+                }
+        }
+
+        /** Shows [provider]'s lyrics for the playing song from now on; null goes back to the automatic pick. */
+        fun chooseLyricsSource(provider: LyricsProvider?) {
+            val track = playbackState.value.currentTrack ?: return
+            val repo = onlineLyrics ?: return
+            viewModelScope.launch {
+                if (provider == null) {
+                    repo.unpick(track)
+                } else {
+                    val found =
+                        _lyricsSources.value
+                            ?.takeIf { it.trackId == track.id }
+                            ?.statuses
+                            ?.get(provider) as? SourceStatus.Found ?: return@launch
+                    repo.pick(track, found.lyrics)
+                }
+                synchronized(enriched) { enriched.keys.removeAll { it.first == track.id } }
+                lyricsReload.update { it + 1 }
+            }
+        }
+
         /** The playing song's lyrics (local file, saved, or found online), before any translation. */
         @Suppress("OPT_IN_USAGE")
         private val baseLyrics =
@@ -178,6 +232,7 @@ class PlayerViewModel
                         .map { it == track.id }
                         .distinctUntilChanged()
                         .combine(revisions) { wanted, _ -> wanted }
+                        .combine(lyricsReload) { wanted, _ -> wanted }
                         .transformLatest<Boolean, Pair<Track?, LyricsState>> { wanted ->
                             if (!wanted) {
                                 emit(track to LyricsState.Idle)

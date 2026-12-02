@@ -15,6 +15,9 @@ interface LyricsCacheDao {
     @Query("SELECT * FROM lyrics_cache WHERE song_id = :songId")
     suspend fun getById(songId: String): LyricsCacheEntity?
 
+    @Query("DELETE FROM lyrics_cache WHERE song_id = :songId")
+    suspend fun delete(songId: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: LyricsCacheEntity)
 
