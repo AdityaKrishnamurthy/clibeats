@@ -123,7 +123,7 @@ private data class PlaylistEntry(
  * playlists read from M3U/PLS files, each under its own header. Shown as a small or large grid, a compact
  * list, or a details list; the choice is remembered.
  */
-@Suppress("LongMethod")
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 internal fun PlaylistBrowser(
     state: PlaylistUiState.Success,
@@ -145,7 +145,8 @@ internal fun PlaylistBrowser(
     onPlaylistOrderChange: (List<Playlist>) -> Unit = {},
 ) {
     val (local, app) = state.playlists.partition { it.isLocalFilePlaylist() }
-    var showPlaylistOrder by remember { mutableStateOf(false) }
+    // Which group's order is being edited: your playlists or the local M3U/PLS ones (null: none).
+    var orderingLocal by remember { mutableStateOf<Boolean?>(null) }
     val pinned =
         listOf(
             PlaylistEntry(
@@ -236,7 +237,7 @@ internal fun PlaylistBrowser(
                 "own_h",
                 "YOUR PLAYLISTS · ${own.size}",
                 actions = listOf("[ ↓ IMPORT ]" to onImportClick, "[ + NEW ]" to onCreateClick),
-                onReorder = if (app.size > 1) ({ showPlaylistOrder = true }) else null,
+                onReorder = if (app.size > 1) ({ orderingLocal = false }) else null,
             )
             if (own.isEmpty()) {
                 item(key = "own_empty", span = fullSpan) {
@@ -252,20 +253,25 @@ internal fun PlaylistBrowser(
             }
         }
         if (files.isNotEmpty() || filter == PlaylistFilter.LOCAL_M3U) {
-            header("local_h", "LOCAL PLAYLISTS · ${files.size}")
+            header(
+                "local_h",
+                "LOCAL PLAYLISTS · ${files.size}",
+                onReorder = if (local.size > 1) ({ orderingLocal = true }) else null,
+            )
             item(key = "local_hint", span = fullSpan) {
                 Hint("Read from M3U/PLS files in your music folder. Rescan in Settings → Local Music.")
             }
             entries(files, viewMode)
         }
     }
-    if (showPlaylistOrder) {
+    orderingLocal?.let { isLocal ->
         PlaylistOrderDialog(
-            playlists = app,
-            onDismiss = { showPlaylistOrder = false },
+            playlists = if (isLocal) local else app,
+            onDismiss = { orderingLocal = null },
+            // One saved order for both groups: the other group keeps its own order.
             onSave = {
-                onPlaylistOrderChange(it)
-                showPlaylistOrder = false
+                onPlaylistOrderChange(if (isLocal) app + it else it + local)
+                orderingLocal = null
             },
         )
     }
