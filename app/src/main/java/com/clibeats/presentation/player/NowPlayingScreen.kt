@@ -244,6 +244,8 @@ fun NowPlayingScreen(
     val showPronunciation by viewModel.showPronunciation.collectAsStateWithLifecycle()
     val extrasLoading by viewModel.extrasLoading.collectAsStateWithLifecycle()
     val lyricsOpen by viewModel.lyricsOpen.collectAsStateWithLifecycle()
+    val waveformColor by viewModel.waveformColor.collectAsStateWithLifecycle()
+    val waveformHideControls by viewModel.waveformHideControls.collectAsStateWithLifecycle()
     val lyricsFont by viewModel.lyricsFont.collectAsStateWithLifecycle()
     val lyricsFontScale by viewModel.lyricsFontScale.collectAsStateWithLifecycle()
     val nowPlayingFont by viewModel.nowPlayingFont.collectAsStateWithLifecycle()
@@ -590,6 +592,8 @@ fun NowPlayingScreen(
                     durationMs = state.durationMs,
                     onSeek = viewModel::seekTo,
                     height = lerpDp(WAVEFORM_FULL_HEIGHT, WAVEFORM_LYRICS_HEIGHT, lyricsT),
+                    color = waveformColor,
+                    hideControlsWhileSeeking = waveformHideControls,
                 ) {
                     TransportControls(
                         state = state,

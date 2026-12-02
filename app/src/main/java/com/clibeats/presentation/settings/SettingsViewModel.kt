@@ -339,6 +339,24 @@ class SettingsViewModel
             viewModelScope.launch { appPreferences.setWidgetOpacityPercent(opacity) }
         }
 
+        val waveformColor: StateFlow<com.clibeats.domain.model.WaveformColor> =
+            appPreferences.waveformColor.stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000L),
+                com.clibeats.domain.model.WaveformColor.WHITE,
+            )
+
+        val waveformHideControls: StateFlow<Boolean> =
+            appPreferences.waveformHideControls.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+        fun setWaveformColor(color: com.clibeats.domain.model.WaveformColor) {
+            viewModelScope.launch { appPreferences.setWaveformColor(color) }
+        }
+
+        fun setWaveformHideControls(hide: Boolean) {
+            viewModelScope.launch { appPreferences.setWaveformHideControls(hide) }
+        }
+
         fun exportPlaylists(target: Uri) {
             viewModelScope.launch {
                 _exchangeMessage.value =

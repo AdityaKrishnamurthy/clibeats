@@ -71,6 +71,8 @@ class AppPreferences
             val LYRICS_FONT_SCALE = floatPreferencesKey("lyrics_font_scale")
             val NOW_PLAYING_FONT = stringPreferencesKey("now_playing_font")
             val NOW_PLAYING_FONT_SCALE = floatPreferencesKey("now_playing_font_scale")
+            val WAVEFORM_COLOR = stringPreferencesKey("waveform_color")
+            val WAVEFORM_HIDE_CONTROLS = booleanPreferencesKey("waveform_hide_controls")
             val HOME_VIEW = stringPreferencesKey("home_view")
             val AUTO_QUEUE_RELATED = booleanPreferencesKey("auto_queue_related")
             val AUTOPLAY_ENABLED = booleanPreferencesKey("autoplay_enabled")
@@ -594,6 +596,21 @@ class AppPreferences
 
         suspend fun setNowPlayingFontScale(scale: Float) {
             dataStore.edit { it[Keys.NOW_PLAYING_FONT_SCALE] = scale }
+        }
+
+        /** Colour of the played part of the waveform on Now Playing (white by default). */
+        val waveformColor: Flow<com.clibeats.domain.model.WaveformColor> =
+            dataStore.data.map { com.clibeats.domain.model.WaveformColor.fromStored(it[Keys.WAVEFORM_COLOR]) }
+
+        suspend fun setWaveformColor(color: com.clibeats.domain.model.WaveformColor) {
+            dataStore.edit { it[Keys.WAVEFORM_COLOR] = color.name }
+        }
+
+        /** Hide the play / skip / shuffle / repeat buttons while dragging the waveform (off: they stay). */
+        val waveformHideControls: Flow<Boolean> = dataStore.data.map { it[Keys.WAVEFORM_HIDE_CONTROLS] ?: false }
+
+        suspend fun setWaveformHideControls(hide: Boolean) {
+            dataStore.edit { it[Keys.WAVEFORM_HIDE_CONTROLS] = hide }
         }
 
         /** Library Artists / Albums layout (a PlaylistViewMode name); null = default. */

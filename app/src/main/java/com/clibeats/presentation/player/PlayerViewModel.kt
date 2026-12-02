@@ -126,6 +126,15 @@ class PlayerViewModel
         val nowPlayingFont: StateFlow<String?> =
             (appPreferences?.nowPlayingFont ?: flowOf(null)).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+        val waveformColor: StateFlow<com.clibeats.domain.model.WaveformColor> =
+            (appPreferences?.waveformColor ?: flowOf(com.clibeats.domain.model.WaveformColor.WHITE))
+                .stateIn(viewModelScope, SharingStarted.Eagerly, com.clibeats.domain.model.WaveformColor.WHITE)
+
+        /** Hide the transport buttons while dragging the waveform (off by default: they stay). */
+        val waveformHideControls: StateFlow<Boolean> =
+            (appPreferences?.waveformHideControls ?: flowOf(false))
+                .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
         val nowPlayingFontScale: StateFlow<Float> =
             (appPreferences?.nowPlayingFontScale ?: flowOf(1f)).stateIn(viewModelScope, SharingStarted.Eagerly, 1f)
 

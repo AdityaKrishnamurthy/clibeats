@@ -118,6 +118,8 @@ fun SettingsScreen(
     var confirmClearLyrics by remember { mutableStateOf(false) }
     var confirmClearLocalCovers by remember { mutableStateOf(false) }
     val appStorage by viewModel.appStorage.collectAsStateWithLifecycle()
+    val waveformColor by viewModel.waveformColor.collectAsStateWithLifecycle()
+    val waveformHideControls by viewModel.waveformHideControls.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
 
@@ -331,6 +333,13 @@ fun SettingsScreen(
                             )
                             Spacer(Modifier.height(12.dp))
                             FontsSettingsBlock(fontsViewModel)
+                            Spacer(Modifier.height(12.dp))
+                            WaveformSettingsBlock(
+                                color = waveformColor,
+                                hideControls = waveformHideControls,
+                                onColorChange = viewModel::setWaveformColor,
+                                onHideControlsChange = viewModel::setWaveformHideControls,
+                            )
                         }
                         SettingsSection.LOCAL_MUSIC ->
                             LocalLibrarySettingsBlock(
