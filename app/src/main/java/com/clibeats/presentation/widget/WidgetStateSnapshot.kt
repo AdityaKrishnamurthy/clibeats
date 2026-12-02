@@ -12,6 +12,17 @@ private const val KEY_SNAPSHOT_JSON = "snapshot_json"
 private const val DEFAULT_ACCENT_ARGB = 0xFF1DB954.toInt()
 internal const val WIDGET_PROGRESS_BUCKET_MS = 5_000L
 
+enum class WidgetOutputIcon {
+    SPEAKER,
+    BLUETOOTH,
+    HEADPHONES,
+    ;
+
+    companion object {
+        fun fromName(name: String?): WidgetOutputIcon = entries.firstOrNull { it.name == name } ?: SPEAKER
+    }
+}
+
 @Serializable
 data class WidgetStateSnapshot(
     val trackId: String? = null,
@@ -23,6 +34,7 @@ data class WidgetStateSnapshot(
     val isPlaying: Boolean = false,
     val isLiked: Boolean = false,
     val outputLabel: String = "SPEAKER",
+    val outputIconName: String = WidgetOutputIcon.SPEAKER.name,
     val upNextLabel: String = "",
     val wallpaperPrimaryArgb: Int? = null,
     val wallpaperSecondaryArgb: Int? = null,
@@ -50,6 +62,9 @@ data class WidgetStateSnapshot(
 
     val progressBucket: Long
         get() = (positionMs.coerceAtLeast(0L)) / WIDGET_PROGRESS_BUCKET_MS
+
+    val outputIcon: WidgetOutputIcon
+        get() = WidgetOutputIcon.fromName(outputIconName)
 }
 
 /**
@@ -64,7 +79,7 @@ data class WidgetRenderKey(
     val artworkUrl: String?,
     val isPlaying: Boolean,
     val isLiked: Boolean,
-    val outputLabel: String,
+    val outputIconName: String,
     val upNextLabel: String,
     val wallpaperPrimaryArgb: Int?,
     val wallpaperSecondaryArgb: Int?,
@@ -98,7 +113,7 @@ fun WidgetStateSnapshot.toRenderKey(): WidgetRenderKey =
         artworkUrl = artworkUrl,
         isPlaying = isPlaying,
         isLiked = isLiked,
-        outputLabel = outputLabel,
+        outputIconName = outputIconName,
         upNextLabel = upNextLabel,
         wallpaperPrimaryArgb = wallpaperPrimaryArgb,
         wallpaperSecondaryArgb = wallpaperSecondaryArgb,

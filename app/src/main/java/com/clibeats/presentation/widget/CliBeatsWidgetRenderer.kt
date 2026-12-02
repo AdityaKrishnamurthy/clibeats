@@ -220,9 +220,7 @@ object CliBeatsWidgetRenderer {
         }
         val showsTrackDetails = bucket == WidgetSizeBucket.MEDIUM_CARD || bucket == WidgetSizeBucket.LARGE_CARD
         if (showsTrackDetails) {
-            views.setViewVisibility(R.id.widget_output_badge, if (shortCard) View.GONE else View.VISIBLE)
-            views.setTextViewText(R.id.widget_output_badge, "[ ${snapshot.outputLabel} ]")
-            views.setTextColor(R.id.widget_output_badge, colors.secondaryText)
+            bindOutputIcon(views, snapshot, colors.accentText, colors.secondaryText, shortCard)
 
             val metaLine =
                 listOf(snapshot.sourceLabel, snapshot.codecLabel)
@@ -414,4 +412,26 @@ private object WidgetActions {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         return PendingIntent.getActivity(context, if (openPlayer) REQ_OPEN_PLAYER else REQ_OPEN_APP, intent, flags)
     }
+}
+
+private fun bindOutputIcon(
+    views: RemoteViews,
+    snapshot: WidgetStateSnapshot,
+    accentText: Int,
+    secondaryText: Int,
+    shortCard: Boolean,
+) {
+    views.setViewVisibility(R.id.widget_output_icon, if (shortCard) View.GONE else View.VISIBLE)
+    val (iconRes, iconTint) =
+        when (snapshot.outputIcon) {
+            WidgetOutputIcon.BLUETOOTH -> R.drawable.ic_widget_output_bluetooth to accentText
+            WidgetOutputIcon.HEADPHONES -> R.drawable.ic_widget_output_headphones to accentText
+            WidgetOutputIcon.SPEAKER -> R.drawable.ic_widget_output_speaker to secondaryText
+        }
+    views.setImageViewResource(R.id.widget_output_icon, iconRes)
+    views.setInt(R.id.widget_output_icon, "setColorFilter", iconTint)
+    views.setContentDescription(
+        R.id.widget_output_icon,
+        snapshot.outputLabel.ifBlank { snapshot.outputIcon.name },
+    )
 }

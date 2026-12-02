@@ -31,11 +31,28 @@ class WidgetRenderKeyTest {
         val base = WidgetStateSnapshot(trackId = "t1", title = "Song", isPlaying = true, isLiked = false)
         assertThat(base.copy(isPlaying = false).toRenderKey()).isNotEqualTo(base.toRenderKey())
         assertThat(base.copy(isLiked = true).toRenderKey()).isNotEqualTo(base.toRenderKey())
-        assertThat(base.copy(outputLabel = "BUDS").toRenderKey()).isNotEqualTo(base.toRenderKey())
+        assertThat(base.copy(outputIconName = WidgetOutputIcon.BLUETOOTH.name).toRenderKey())
+            .isNotEqualTo(base.toRenderKey())
         assertThat(base.copy(upNextLabel = "Next Song · Artist").toRenderKey()).isNotEqualTo(base.toRenderKey())
         assertThat(
             base.copy(widgetStyleName = WidgetStyle.SOLID_TUI.name).toRenderKey(),
         ).isNotEqualTo(base.toRenderKey())
+    }
+
+    @Test
+    fun `AudioOutput maps to crisp WidgetOutputIcon`() {
+        assertThat(com.clibeats.domain.model.AudioOutput.PHONE_SPEAKER.toWidgetOutputIcon())
+            .isEqualTo(WidgetOutputIcon.SPEAKER)
+        assertThat(
+            com.clibeats.domain.model.AudioOutput(
+                name = "Sony WH-1000XM5",
+                kind = com.clibeats.domain.model.AudioOutput.Kind.BLUETOOTH,
+            ).toWidgetOutputIcon(),
+        ).isEqualTo(WidgetOutputIcon.BLUETOOTH)
+        assertThat(
+            com.clibeats.domain.model.AudioOutput("USB-C DAC", com.clibeats.domain.model.AudioOutput.Kind.WIRED)
+                .toWidgetOutputIcon(),
+        ).isEqualTo(WidgetOutputIcon.HEADPHONES)
     }
 
     @Test
