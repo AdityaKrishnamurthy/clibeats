@@ -282,8 +282,9 @@ class PlayerViewModel
                         emit(state)
                         return@transformLatest
                     }
-                    // A rescan can replace the embedded text without changing the local song ID.
-                    val key = track.id to loadedState.lyrics.takeIf { track.providerId == LOCAL_PROVIDER }
+                    // Translations belong to one version of the lyrics: a rescan (local) or another source picked
+                    // (online) gives a new version, which must never show the old one's lines.
+                    val key = track.id to loadedState.lyrics
                     val best = enriched[key] ?: loadedState.lyrics
                     emit(loaded(best))
                     val tool = translator
