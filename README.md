@@ -225,16 +225,19 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
 
 Every swipe can be changed or turned off in **Settings → Gestures**: song swipes can add to queue, play next, add
 to ♥ Favorites, add to a playlist or do nothing; the Queue's swipe can remove (default) or do any of those; tab
-swiping and Now Playing's swipes can be switched off. The ↺ icon restores the defaults.
+swiping, Now Playing's swipes and player swipe-to-skip can be switched off (or reversed, so right skips forward).
+The ↺ icon restores the defaults.
 
 **Player**
 
 | Gesture | Action |
 |---|---|
 | Tap the mini player | Open Now Playing |
+| **Swipe left / right** on the mini player | Next / previous song |
 | Touch / drag the mini player's bar | Seek, with the exact time shown |
 | **Drag down** on the cover (Now Playing) | Close the player |
 | **Swipe up** on the cover (Now Playing) | Switch between cover and lyrics |
+| **Swipe left / right** on the cover (Now Playing) | Next / previous song (or the suggested radio track) |
 | **Drag** across the waveform | Scrub; near the current time it snaps back |
 | Previous: tap · tap again | Restart the song · the song before |
 | Next after going back | Return to the song you went back from |

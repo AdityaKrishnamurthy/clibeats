@@ -128,6 +128,46 @@ class RadioAutoplayTest {
         }
 
     @Test
+    fun `autoplay seeds the next suggestion for a one-song queue`() =
+        runTest(testDispatcher) {
+            val track1 = testTrack("1")
+            val relatedTrack = testTrack("2")
+
+            queueFlow.value = listOf(track1)
+            whenever(musicProvider.relatedTracks(eq("1"), any()))
+                .thenReturn(ProviderResult.Success(listOf(relatedTrack)))
+            whenever(historyRepository.getRecentlyPlayedTracks(25))
+                .thenReturn(flowOf(emptyList()))
+
+            val repo =
+                PlaybackRepositoryImpl(
+                    playerAdapter = playerAdapter,
+                    streamResolver = streamResolver,
+                    queuePersistence = QueuePersistenceCoordinator(queueDao, songDao, appPreferences),
+                    radioAutoplay =
+                        RadioAutoplayCoordinator(
+                            appPreferences = appPreferences,
+                            historyRepository = historyRepository,
+                            providerRegistry = providerRegistry,
+                            networkMonitor = networkMonitor,
+                        ),
+                    songDao = songDao,
+                    historyRepository = historyRepository,
+                    imageLoader = dagger.Lazy { mock() },
+                    appContext = mock(),
+                    ioDispatcher = testDispatcher,
+                )
+
+            playbackStateFlow.value =
+                playbackStateFlow.value.copy(currentTrack = track1)
+
+            advanceUntilIdle()
+
+            assertThat(repo).isNotNull()
+            verify(playerAdapter).addAutoplayTracks(listOf(relatedTrack))
+        }
+
+    @Test
     fun `autoplay does not trigger when autoplay is disabled`() =
         runTest(testDispatcher) {
             whenever(appPreferences.autoplayEnabled).thenReturn(flowOf(false))

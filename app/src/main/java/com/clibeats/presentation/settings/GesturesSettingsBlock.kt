@@ -145,6 +145,22 @@ private fun GestureScreenRows(
         checked = gestures.nowPlayingSwipeUp,
         onCheckedChange = { enabled -> onUpdate { it.copy(nowPlayingSwipeUp = enabled) } },
     )
+    GestureDivider()
+    SettingsSwitchRow(
+        icon = null,
+        title = "Swipe to skip songs",
+        summary = "Swipe the cover or mini player left / right for next / previous",
+        checked = gestures.playerSwipeToSkip,
+        onCheckedChange = { enabled -> onUpdate { it.copy(playerSwipeToSkip = enabled) } },
+    )
+    GestureDivider()
+    SettingsSwitchRow(
+        icon = null,
+        title = "Reverse player swipe",
+        summary = "Swipe right for the next song, left for the previous",
+        checked = gestures.reversePlayerSwipe,
+        onCheckedChange = { enabled -> onUpdate { it.copy(reversePlayerSwipe = enabled) } },
+    )
 }
 
 @Composable

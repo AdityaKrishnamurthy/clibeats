@@ -254,6 +254,28 @@ class PlayerAdapterQueueTest {
     }
 
     @Test
+    fun skipToIndex_previousJumpsStraightBack_evenAfterTheRestartThreshold() {
+        whenever(exoPlayer.currentPosition).thenReturn(15_000L)
+        adapter.setQueue(listOf(track("t1"), track("t2")), 1)
+
+        adapter.skipToIndex(0)
+
+        verify(exoPlayer).seekTo(0, 0L)
+        verify(exoPlayer, never()).seekTo(0L)
+    }
+
+    @Test
+    fun skipToIndex_ignoresOutOfBoundsIndices() {
+        adapter.setQueue(listOf(track("t1")), 0)
+
+        adapter.skipToIndex(-1)
+        adapter.skipToIndex(2)
+
+        verify(exoPlayer, never()).seekTo(-1, 0L)
+        verify(exoPlayer, never()).seekTo(2, 0L)
+    }
+
+    @Test
     fun restoreQueue_withRadioIds_preservesRadioBoundaryForAddToQueue() {
         adapter.restoreQueue(
             tracks = listOf(track("mine"), track("r1"), track("r2"), track("r3")),

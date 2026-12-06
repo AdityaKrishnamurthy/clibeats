@@ -68,6 +68,8 @@ class AppPreferences
             val GESTURE_QUEUE_RIGHT = stringPreferencesKey("gesture_queue_right_action")
             val GESTURE_NP_DOWN = booleanPreferencesKey("gesture_now_playing_down")
             val GESTURE_NP_UP = booleanPreferencesKey("gesture_now_playing_up")
+            val GESTURE_PLAYER_SWIPE = booleanPreferencesKey("gesture_player_swipe")
+            val GESTURE_PLAYER_SWIPE_REVERSE = booleanPreferencesKey("gesture_player_swipe_reverse")
             val LYRICS_PRONOUNCE = booleanPreferencesKey("lyrics_pronounce")
             val LYRICS_FONT = stringPreferencesKey("lyrics_font")
             val LYRICS_FONT_SCALE = floatPreferencesKey("lyrics_font_scale")
@@ -576,6 +578,8 @@ class AppPreferences
                     tabSwipe = it[Keys.GESTURE_TABS] ?: true,
                     nowPlayingSwipeDown = it[Keys.GESTURE_NP_DOWN] ?: true,
                     nowPlayingSwipeUp = it[Keys.GESTURE_NP_UP] ?: true,
+                    playerSwipeToSkip = it[Keys.GESTURE_PLAYER_SWIPE] ?: true,
+                    reversePlayerSwipe = it[Keys.GESTURE_PLAYER_SWIPE_REVERSE] ?: false,
                 )
             }
 
@@ -587,6 +591,8 @@ class AppPreferences
                 it[Keys.GESTURE_TABS] = gestures.tabSwipe
                 it[Keys.GESTURE_NP_DOWN] = gestures.nowPlayingSwipeDown
                 it[Keys.GESTURE_NP_UP] = gestures.nowPlayingSwipeUp
+                it[Keys.GESTURE_PLAYER_SWIPE] = gestures.playerSwipeToSkip
+                it[Keys.GESTURE_PLAYER_SWIPE_REVERSE] = gestures.reversePlayerSwipe
             }
         }
 
