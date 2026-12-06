@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -43,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -94,6 +97,9 @@ fun PlayerBar(
     onPlayPauseClick: () -> Unit = {},
     onSkipNextClick: () -> Unit = {},
     onSkipPreviousClick: () -> Unit = {},
+    // Swiping the artwork + title area: next / previous, without the button's restart rule.
+    onSwipeNextClick: () -> Unit = {},
+    onSwipePreviousClick: () -> Unit = {},
     // Songs waiting after the current one; shown as a small count on the queue button.
     upNextCount: Int = 0,
     onQueueClick: () -> Unit = {},
@@ -122,7 +128,11 @@ fun PlayerBar(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .clickable(onClickLabel = "Open now playing", onClick = onExpandClick),
+                        .clickable(onClickLabel = "Open now playing", onClick = onExpandClick)
+                        .playerBarSwipe(
+                            onNext = onSwipeNextClick,
+                            onPrevious = onSwipePreviousClick,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(modifier = Modifier.size(36.dp)) {
@@ -228,6 +238,54 @@ fun PlayerBar(
             )
         }
     }
+}
+
+/**
+ * Flick the artwork + title left / right to change song. The row follows the finger a little and gives a
+ * haptic tick once it crosses the threshold; a short drag snaps back without skipping. Tap still expands.
+ */
+@Composable
+private fun Modifier.playerBarSwipe(
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+): Modifier {
+    val settings = LocalGestureSettings.current
+    if (!settings.playerSwipeToSkip) return this
+    val haptics = LocalHapticFeedback.current
+    val swipeNext by rememberUpdatedState(onNext)
+    val swipePrevious by rememberUpdatedState(onPrevious)
+    var swipeOffset by remember { mutableFloatStateOf(0f) }
+    val gesture =
+        Modifier.pointerInput(settings.playerSwipeToSkip, settings.reversePlayerSwipe) {
+            val threshold = SWIPE_THRESHOLD_DP.dp.toPx()
+            var crossed = false
+            detectHorizontalDragGestures(
+                onDragStart = {
+                    swipeOffset = 0f
+                    crossed = false
+                },
+                onDragEnd = {
+                    when {
+                        swipeOffset >= threshold ->
+                            if (settings.reversePlayerSwipe) swipeNext() else swipePrevious()
+                        swipeOffset <= -threshold ->
+                            if (settings.reversePlayerSwipe) swipePrevious() else swipeNext()
+                    }
+                    swipeOffset = 0f
+                },
+                onDragCancel = { swipeOffset = 0f },
+                onHorizontalDrag = { change, amount ->
+                    change.consume()
+                    swipeOffset = (swipeOffset + amount).coerceIn(-threshold * 2, threshold * 2)
+                    val nowCrossed = abs(swipeOffset) >= threshold
+                    if (nowCrossed && !crossed) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    crossed = nowCrossed
+                },
+            )
+        }
+    return this.then(gesture).graphicsLayer { translationX = swipeOffset }
 }
 
 /**
@@ -388,3 +446,6 @@ private const val MAX_BADGE = 99
 internal fun String.ellipsize(max: Int): String = if (length <= max) this else take(max - 1).trimEnd() + "…"
 
 private const val SOURCE_MAX_CHARS = 24
+
+/** How far the artwork + title must be dragged before the mini player changes song. */
+private const val SWIPE_THRESHOLD_DP = 64

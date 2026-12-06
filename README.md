@@ -7,7 +7,7 @@
 **A free, open-source Android music player with a terminal-inspired interface.**<br>
 Stream online or play your own lossless library — no ads, no accounts, no tracking.
 
-[![Version](https://img.shields.io/badge/version-2.11.0-1DB954)](#)
+[![Version](https://img.shields.io/badge/version-2.12.0-1DB954)](#)
 [![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FOmprakash-p06%2Fclibeats%2Fstats%2Fdownloads-badge.json)](#downloads)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.x-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
@@ -225,16 +225,19 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
 
 Every swipe can be changed or turned off in **Settings → Gestures**: song swipes can add to queue, play next, add
 to ♥ Favorites, add to a playlist or do nothing; the Queue's swipe can remove (default) or do any of those; tab
-swiping and Now Playing's swipes can be switched off. The ↺ icon restores the defaults.
+swiping, Now Playing's swipes and player swipe-to-skip can be switched off (or reversed, so right skips forward).
+The ↺ icon restores the defaults.
 
 **Player**
 
 | Gesture | Action |
 |---|---|
 | Tap the mini player | Open Now Playing |
+| **Swipe left / right** on the mini player | Next / previous song |
 | Touch / drag the mini player's bar | Seek, with the exact time shown |
 | **Drag down** on the cover (Now Playing) | Close the player |
 | **Swipe up** on the cover (Now Playing) | Switch between cover and lyrics |
+| **Swipe left / right** on the cover (Now Playing) | Next / previous song (or the suggested radio track) |
 | **Drag** across the waveform | Scrub; near the current time it snaps back |
 | Previous: tap · tap again | Restart the song · the song before |
 | Next after going back | Return to the song you went back from |

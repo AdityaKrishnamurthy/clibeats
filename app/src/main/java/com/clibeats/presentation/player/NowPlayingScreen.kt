@@ -101,6 +101,7 @@ import coil.request.ImageRequest
 import com.clibeats.domain.model.AudioOutput
 import com.clibeats.domain.model.PlaybackState
 import com.clibeats.domain.model.RepeatMode
+import com.clibeats.domain.model.Track
 import com.clibeats.presentation.component.AddToPlaylistDialog
 import com.clibeats.presentation.component.HintedControl
 import com.clibeats.presentation.layout.playingFromLabel
@@ -150,6 +151,7 @@ fun NowPlayingScreen(
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(windowFocused) { if (windowFocused) viewModel.refreshAudioOutput() }
     val track = state.currentTrack
+    val queue by viewModel.queue.collectAsStateWithLifecycle()
     val volume by viewModel.volume.collectAsStateWithLifecycle()
 
     // Match the screen to the album art (Symfonium-style): a deep tint of the cover at the top fading into
@@ -433,20 +435,12 @@ fun NowPlayingScreen(
                 Spacer(Modifier.height(4.dp))
 
                 // ── Artwork ──
-                // Two layers: the small thumbnail (already cached by the lists, so near-instant) underneath,
-                // and the high-res cover on top, transparent until loaded, then crossfading in. Never blank;
-                // a failed hi-res attempt (e.g. missing ytimg maxres) just keeps the thumbnail showing.
-                // (Don't pass AsyncImage(placeholder=...) here: it replaces the cached-thumbnail placeholder.)
-                var artFallback by remember(track?.artworkUrl) { mutableStateOf(false) }
+                // A queue pager: swipe the cover left / right to move between this song, the previous one and
+                // the next queued or suggested one. Each page layers the small (already cached) thumbnail under
+                // the high-res cover, so a swipe never lands on a blank square.
                 val artworkDescription = track?.let { "Artwork for ${it.title}" } ?: "No artwork"
-                val artSize = if (artFallback) FALLBACK_ART_PX else ARTWORK_FULL_PX
-                val context = LocalContext.current
-                val artUrl = artworkUrlFor(track?.artworkUrl, artSize)
+                val coverQueue = queue.ifEmpty { listOfNotNull(track) }
                 val thumbUrl = artworkUrlFor(track?.artworkUrl, ARTWORK_THUMB_PX)
-                val hiResRequest =
-                    remember(artUrl) {
-                        ImageRequest.Builder(context).data(artUrl).crossfade(ART_CROSSFADE_MS).build()
-                    }
                 // The cover's area takes all the height left over, so the controls and the icons below them
                 // sit the same distance from the bottom on every phone; on tall screens the spare room goes
                 // above and below the cover instead of piling up under the icons.
@@ -509,22 +503,15 @@ fun NowPlayingScreen(
                                     .then(closeAction)
                                     .semantics { contentDescription = artworkDescription },
                         ) {
-                            if (thumbUrl != null) {
-                                AsyncImage(
-                                    model = thumbUrl,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            if (artUrl != null && artUrl != thumbUrl) {
-                                AsyncImage(
-                                    model = hiResRequest,
-                                    onError = { if (!artFallback) artFallback = true },
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+                            ArtworkTrackPager(
+                                queue = coverQueue,
+                                currentIndex = state.currentIndex,
+                                currentTrackId = track?.id,
+                                swipeEnabled = gestureSettings.playerSwipeToSkip && !showLyrics,
+                                onSelectQueueIndex = viewModel::onSelectQueueIndex,
+                                reverseSwipe = gestureSettings.reversePlayerSwipe,
+                            ) { pageTrack, _ ->
+                                ArtworkPage(track = pageTrack)
                             }
                         }
                     }
@@ -774,6 +761,40 @@ fun NowPlayingScreen(
         if (showPlaylistDialog && track != null) {
             // Shared, themed dialog (same as long-press elsewhere), with inline "+ New playlist".
             AddToPlaylistDialog(track = track, onDismiss = { showPlaylistDialog = false })
+        }
+    }
+}
+
+/** One cover in the queue pager: cached thumbnail underneath, high-res image crossfading in above it. */
+@Suppress("FunctionNaming")
+@Composable
+private fun ArtworkPage(track: Track) {
+    var fallback by remember(track.artworkUrl) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val artSize = if (fallback) FALLBACK_ART_PX else ARTWORK_FULL_PX
+    val artUrl = artworkUrlFor(track.artworkUrl, artSize)
+    val thumbUrl = artworkUrlFor(track.artworkUrl, ARTWORK_THUMB_PX)
+    val hiResRequest =
+        remember(artUrl) {
+            ImageRequest.Builder(context).data(artUrl).crossfade(ART_CROSSFADE_MS).build()
+        }
+    Box(Modifier.fillMaxSize()) {
+        if (thumbUrl != null) {
+            AsyncImage(
+                model = thumbUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (artUrl != null && artUrl != thumbUrl) {
+            AsyncImage(
+                model = hiResRequest,
+                onError = { if (!fallback) fallback = true },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

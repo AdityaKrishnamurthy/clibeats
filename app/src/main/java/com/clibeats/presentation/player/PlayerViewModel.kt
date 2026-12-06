@@ -452,6 +452,36 @@ class PlayerViewModel
             playbackRepository.skipToPrevious()
         }
 
+        /**
+         * Jumps straight to [index] in the queue (a cover swipe). Unlike the previous button this never
+         * restarts the current song first; the dragged-in cover is the song the user asked for.
+         */
+        fun onSelectQueueIndex(index: Int) {
+            if (index in queue.value.indices && index != playbackState.value.currentIndex) {
+                playbackRepository.skipToIndex(index)
+            }
+        }
+
+        /** Mini-player swipe forward: the next queued / suggested song, then the player's own next. */
+        fun onSwipeNext() {
+            val index = playbackState.value.currentIndex
+            if (index >= 0 && index + 1 < queue.value.size) {
+                playbackRepository.skipToIndex(index + 1)
+            } else {
+                playbackRepository.skipToNext()
+            }
+        }
+
+        /** Mini-player swipe back: the previous queue entry, skipping even when past the restart threshold. */
+        fun onSwipePrevious() {
+            val index = playbackState.value.currentIndex
+            if (index > 0 && index < queue.value.size) {
+                playbackRepository.skipToIndex(index - 1)
+            } else {
+                playbackRepository.skipToPrevious()
+            }
+        }
+
         /** Cycles OFF -> ALL (repeat queue) -> ONE (repeat track) -> OFF. */
         fun onRepeatClick() {
             val next =

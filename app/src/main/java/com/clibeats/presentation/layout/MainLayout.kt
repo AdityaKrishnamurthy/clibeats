@@ -193,6 +193,8 @@ private fun PlayerBarHost(
         onPlayPauseClick = playerViewModel::onPlayPauseClick,
         onSkipNextClick = playerViewModel::onSkipNextClick,
         onSkipPreviousClick = playerViewModel::onSkipPreviousClick,
+        onSwipeNextClick = playerViewModel::onSwipeNext,
+        onSwipePreviousClick = playerViewModel::onSwipePrevious,
         onSeek = playerViewModel::seekTo,
         upNextCount = (queueSize - playbackState.currentIndex - 1).coerceAtLeast(0),
         onQueueClick = onQueueClick,
