@@ -104,12 +104,21 @@ class PlayerViewModel
         private val translator: LyricsTranslator? = null,
         private val appPreferences: AppPreferences? = null,
         lyricsPrefetcher: com.clibeats.data.lyrics.LyricsPrefetcher? = null,
+        /** Animated covers found next to local songs; null in tests. */
+        animatedArtwork: com.clibeats.data.scan.AnimatedArtworkIndex? = null,
     ) : ViewModel() {
         init {
             lyricsPrefetcher?.start()
         }
 
         val playbackState: StateFlow<PlaybackState> = playbackRepository.playbackState
+
+        /** The playing song's animated cover (a content URI), or null when it has none. */
+        val animatedCover: StateFlow<String?> =
+            combine(playbackState, animatedArtwork?.covers ?: flowOf(emptyMap())) { state, covers ->
+                state.currentTrack?.id?.let(covers::get)
+            }.distinctUntilChanged()
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
 
         /** Player output volume, 0..1; shown on Now Playing next to the equalizer shortcut. */
         val volume: StateFlow<Float> = playbackRepository.volume

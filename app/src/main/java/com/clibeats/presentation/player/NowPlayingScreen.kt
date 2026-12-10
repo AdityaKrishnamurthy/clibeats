@@ -240,6 +240,7 @@ fun NowPlayingScreen(
     // The finger moves this value directly; the snap animation runs only after letting go, so the two never
     // fight (which used to leave it stuck halfway).
     val lyricsState by viewModel.lyrics.collectAsStateWithLifecycle()
+    val animatedCover by viewModel.animatedCover.collectAsStateWithLifecycle()
     val showTranslation by viewModel.showTranslation.collectAsStateWithLifecycle()
     val showPronunciation by viewModel.showPronunciation.collectAsStateWithLifecycle()
     val extrasLoading by viewModel.extrasLoading.collectAsStateWithLifecycle()
@@ -523,6 +524,14 @@ fun NowPlayingScreen(
                                     onError = { if (!artFallback) artFallback = true },
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            val animatedUri = animatedCover
+                            if (animatedUri != null && canPlayAnimatedArtwork) {
+                                AnimatedArtwork(
+                                    uri = animatedUri,
+                                    playing = state.isPlaying && lyricsProgress < 1f,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }

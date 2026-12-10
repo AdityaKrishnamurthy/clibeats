@@ -53,6 +53,7 @@ sealed interface ScanStatus {
  * Scans a user-picked SAF folder (no storage permission needed) for audio files and stores
  * them as `local` songs. Titles/artists/albums come from the file's tags, not its name.
  */
+@Suppress("LargeClass")
 @Singleton
 class LocalMusicScanner
     @Inject
@@ -61,6 +62,8 @@ class LocalMusicScanner
         private val songDao: SongDao,
         private val playlistDao: PlaylistDao,
         private val localLyrics: LocalLyricsRepository,
+        /** Animated covers found next to songs; null in tests that don't need them. */
+        private val animatedArtwork: AnimatedArtworkIndex? = null,
     ) {
         private val _status = MutableStateFlow<ScanStatus>(ScanStatus.Idle)
         val status: StateFlow<ScanStatus> = _status.asStateFlow()
@@ -78,6 +81,8 @@ class LocalMusicScanner
         private data class Listing(
             val audio: List<AudioDoc>,
             val playlists: List<AudioDoc>,
+            /** GIF / WebP files that may be a song's animated cover. */
+            val images: List<AudioDoc> = emptyList(),
         )
 
         /** A failed tree must never be treated as an empty tree: that would delete its songs. */
@@ -210,6 +215,11 @@ class LocalMusicScanner
                                 .filterNot { it in keepPlaylistIds }
                                 .forEach { playlistDao.deleteById(it) }
                         }
+                        val covers =
+                            listings.map { (tree, listing) ->
+                                CoverScan(tree, listing.audio.map(::scanned), listing.images.map(::scanned))
+                            }
+                        runCatching { animatedArtwork?.update(covers, complete = !anyTreeFailed) }
                         localLyrics.onScanCompleted()
                         _status.value = ScanStatus.Done(found.size)
                         found.size
@@ -220,9 +230,12 @@ class LocalMusicScanner
                 }
             }
 
+        private fun scanned(doc: AudioDoc) = doc.relativePath to doc.documentId
+
         private fun listDocuments(treeUri: Uri): Listing {
             val result = mutableListOf<AudioDoc>()
             val playlists = mutableListOf<AudioDoc>()
+            val images = mutableListOf<AudioDoc>()
             // (documentId, normalized directory path inside the tree)
             val rootId = DocumentsContract.getTreeDocumentId(treeUri)
             val pending = ArrayDeque<Pair<String, String>>().apply { add(rootId to "") }
@@ -257,12 +270,14 @@ class LocalMusicScanner
                             PlaylistFileParser.isPlaylistFile(mime, name) ->
                                 playlists += AudioDoc(docId, name, modified, path)
                             isAudio(mime, name) -> result += AudioDoc(docId, name, modified, path)
+                            name.substringAfterLast('.', "").lowercase() in ANIMATED_COVER_EXTENSIONS ->
+                                images += AudioDoc(docId, name, modified, path)
                         }
                     }
                     if (parentId == rootId && !hasChildren) verifyRootExists(treeUri, rootId)
                 }
             }
-            return Listing(result, playlists)
+            return Listing(result, playlists, images)
         }
 
         private fun verifyRootExists(
