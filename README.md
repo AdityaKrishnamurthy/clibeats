@@ -96,7 +96,7 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
 - **Sort** a playlist's songs by title or artist, A–Z or Z–A; **Find** searches inside a playlist.
 - **Hold a song to select several**, then play next, queue, download, add to a playlist, favourite or remove them.
 - **Favourites:** heart in Now Playing, or swipe left on any song.
-- **Recently Played** on Home (last 5), with its own `[ CLEAR ]` that doesn't touch the Library.
+- **Recently Played** on Home (last 4), with its own `[ CLEAR ]` that doesn't touch the Library.
 - **Recent searches:** with the search box empty, Search lists the songs you played, queued, favourited or added to
   a playlist from earlier searches.
 - **Reorder** the queue, ♥ Favorites and your own playlists: drag a song's ≡ handle, or hold its cover and drag.
