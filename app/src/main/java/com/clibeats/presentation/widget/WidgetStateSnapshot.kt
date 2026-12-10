@@ -44,7 +44,14 @@ data class WidgetStateSnapshot(
     val widgetOpacityPercent: Int? = null,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    /** The lyric line being sung, when lyrics on the widget are on and the song has timed lyrics. */
+    val lyricLine: String = "",
+    val lyricSungChars: Int = 0,
+    val lyricNext: String = "",
 ) {
+    val hasLyric: Boolean
+        get() = lyricLine.isNotBlank()
+
     val hasTrack: Boolean
         get() = !trackId.isNullOrBlank() && title.isNotBlank()
 
@@ -89,6 +96,9 @@ data class WidgetRenderKey(
     val backdropOpacityPercent: Int,
     val progressBucket: Long,
     val durationMs: Long,
+    val lyricLine: String,
+    val lyricSungChars: Int,
+    val lyricNext: String,
 )
 
 /** Subset key governing static visual assets (backdrop blur + artwork frame). */
@@ -123,6 +133,9 @@ fun WidgetStateSnapshot.toRenderKey(): WidgetRenderKey =
         backdropOpacityPercent = backdropOpacityPercent,
         progressBucket = progressBucket,
         durationMs = durationMs,
+        lyricLine = lyricLine,
+        lyricSungChars = lyricSungChars,
+        lyricNext = lyricNext,
     )
 
 fun WidgetStateSnapshot.toVisualAssetKey(effectiveAccentArgb: Int): WidgetVisualAssetKey =

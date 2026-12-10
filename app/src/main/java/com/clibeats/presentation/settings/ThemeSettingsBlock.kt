@@ -64,6 +64,7 @@ internal fun ThemeSettingsBlock(
     onCustomAccentChange: (Color) -> Unit,
     onWidgetStyleChange: (WidgetStyle) -> Unit,
     onWidgetOpacityChange: (Int) -> Unit,
+    onWidgetLyricsChange: (Boolean) -> Unit = {},
 ) {
     val systemDark = isSystemInDarkTheme()
     val shownDark = uiState.themeMode.resolve(systemDark) != CliBeatsThemeMode.LIGHT
@@ -100,6 +101,13 @@ internal fun ThemeSettingsBlock(
                 opacityPercent = uiState.widgetOpacityPercent,
                 onSelect = onWidgetStyleChange,
                 onOpacityChange = onWidgetOpacityChange,
+            )
+            SettingsSwitchRow(
+                icon = null,
+                title = "Lyrics on the widget",
+                summary = "The line being sung and the next one; syllable-synced lyrics fill as they're sung.",
+                checked = uiState.widgetLyrics,
+                onCheckedChange = onWidgetLyricsChange,
             )
         }
     }

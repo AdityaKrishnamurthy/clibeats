@@ -333,6 +333,7 @@ fun SettingsScreen(
                                 onCustomAccentChange = viewModel::setCustomAccent,
                                 onWidgetStyleChange = viewModel::setWidgetStyle,
                                 onWidgetOpacityChange = viewModel::setWidgetOpacityPercent,
+                                onWidgetLyricsChange = viewModel::setWidgetLyrics,
                             )
                             Spacer(Modifier.height(12.dp))
                             FontsSettingsBlock(fontsViewModel)

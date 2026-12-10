@@ -14,4 +14,5 @@ data class SettingsUiState(
     val accentColor: Accent = Accent.DEFAULT,
     val widgetStyle: WidgetStyle = WidgetStyle.FROSTED_GLASS,
     val widgetOpacityPercent: Int? = null,
+    val widgetLyrics: Boolean = false,
 )

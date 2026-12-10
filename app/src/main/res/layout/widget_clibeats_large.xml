@@ -196,6 +196,32 @@
                 android:typeface="monospace" />
         </LinearLayout>
 
+        <!-- Lyrics (when on): the line being sung, then the next one -->
+        <TextView
+            android:id="@+id/widget_lyric_current"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="2"
+            android:textColor="#F2F2F2"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/widget_lyric_next"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="#A8A8A8"
+            android:textSize="11sp"
+            android:visibility="gone" />
+
         <!-- Up next strip -->
         <TextView
             android:id="@+id/widget_secondary_line"

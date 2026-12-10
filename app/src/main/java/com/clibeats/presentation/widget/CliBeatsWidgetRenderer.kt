@@ -143,12 +143,7 @@ object CliBeatsWidgetRenderer {
         views.setTextViewText(R.id.widget_title, "$prefix${snapshot.title}")
         views.setTextColor(R.id.widget_title, colors.primaryText)
 
-        val subtitle =
-            if (bucket == WidgetSizeBucket.COMPACT_BAR && snapshot.codecLabel.isNotBlank()) {
-                "${snapshot.artist} · ${snapshot.codecLabel}"
-            } else {
-                snapshot.artist
-            }
+        val subtitle = subtitleFor(snapshot, bucket, colors)
         views.setTextViewText(R.id.widget_artist, subtitle)
         views.setTextColor(R.id.widget_artist, colors.secondaryText)
 
@@ -222,19 +217,16 @@ object CliBeatsWidgetRenderer {
         if (showsTrackDetails) {
             bindOutputIcon(views, snapshot, colors.accentText, colors.secondaryText, shortCard)
 
-            val metaLine =
-                listOf(snapshot.sourceLabel, snapshot.codecLabel)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · ")
-            if (!shortCard && metaLine.isNotBlank()) {
-                views.setViewVisibility(R.id.widget_meta, View.VISIBLE)
-                views.setTextViewText(R.id.widget_meta, "[$metaLine]")
-                views.setTextColor(R.id.widget_meta, colors.accentText)
-            } else {
-                views.setViewVisibility(R.id.widget_meta, View.GONE)
-            }
+            bindMetaRow(
+                views,
+                snapshot,
+                colors,
+                showMeta = !shortCard,
+                lyricRow = bucket == WidgetSizeBucket.MEDIUM_CARD,
+            )
         }
         if (bucket == WidgetSizeBucket.LARGE_CARD) {
+            bindLargeLyrics(views, snapshot, colors)
             views.setTextViewText(
                 R.id.widget_secondary_line,
                 "next: ${snapshot.upNextLabel.ifBlank { "queue end" }}",
@@ -434,4 +426,62 @@ private fun bindOutputIcon(
         R.id.widget_output_icon,
         snapshot.outputLabel.ifBlank { snapshot.outputIcon.name },
     )
+}
+
+private fun lyricText(
+    snapshot: WidgetStateSnapshot,
+    colors: WidgetColors,
+): CharSequence = widgetLyricText(snapshot.lyricLine, snapshot.lyricSungChars, colors.accentText, colors.primaryText)
+
+private fun subtitleFor(
+    snapshot: WidgetStateSnapshot,
+    bucket: WidgetSizeBucket,
+    colors: WidgetColors,
+): CharSequence =
+    when {
+        bucket != WidgetSizeBucket.COMPACT_BAR -> snapshot.artist
+        // Compact bar: the line being sung replaces the artist.
+        snapshot.hasLyric -> lyricText(snapshot, colors)
+        snapshot.codecLabel.isNotBlank() -> "${snapshot.artist} · ${snapshot.codecLabel}"
+        else -> snapshot.artist
+    }
+
+/** The source / codec row; on the medium card the line being sung takes it when lyrics are on. */
+private fun bindMetaRow(
+    views: RemoteViews,
+    snapshot: WidgetStateSnapshot,
+    colors: WidgetColors,
+    showMeta: Boolean,
+    lyricRow: Boolean,
+) {
+    val metaLine = listOf(snapshot.sourceLabel, snapshot.codecLabel).filter { it.isNotBlank() }.joinToString(" · ")
+    when {
+        lyricRow && snapshot.hasLyric -> {
+            views.setViewVisibility(R.id.widget_meta, View.VISIBLE)
+            views.setTextViewText(R.id.widget_meta, lyricText(snapshot, colors))
+        }
+        showMeta && metaLine.isNotBlank() -> {
+            views.setViewVisibility(R.id.widget_meta, View.VISIBLE)
+            views.setTextViewText(R.id.widget_meta, "[$metaLine]")
+            views.setTextColor(R.id.widget_meta, colors.accentText)
+        }
+        else -> views.setViewVisibility(R.id.widget_meta, View.GONE)
+    }
+}
+
+/** Large card: the line being sung and the next one, in place of the "next:" strip (same card height). */
+private fun bindLargeLyrics(
+    views: RemoteViews,
+    snapshot: WidgetStateSnapshot,
+    colors: WidgetColors,
+) {
+    val lyric = if (snapshot.hasLyric) View.VISIBLE else View.GONE
+    views.setViewVisibility(R.id.widget_lyric_current, lyric)
+    views.setViewVisibility(R.id.widget_lyric_next, if (snapshot.lyricNext.isNotBlank()) lyric else View.GONE)
+    views.setViewVisibility(R.id.widget_secondary_line, if (snapshot.hasLyric) View.GONE else View.VISIBLE)
+    if (snapshot.hasLyric) {
+        views.setTextViewText(R.id.widget_lyric_current, lyricText(snapshot, colors))
+        views.setTextViewText(R.id.widget_lyric_next, snapshot.lyricNext)
+        views.setTextColor(R.id.widget_lyric_next, colors.secondaryText)
+    }
 }

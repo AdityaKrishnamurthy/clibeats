@@ -168,6 +168,8 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
   Android 9+ uses `DynamicsProcessing`, Android 8 the platform `Equalizer`; **SYSTEM EQ** opens the phone's effects
   panel.
 - **Home-screen widgets:** native `4×2` frosted card (blurred backdrop, artwork, waveform bar & timestamps), `4×1` compact bar, `2×2` square, and `--idle` view, with `[ FROSTED ]` / `[ SOLID TUI ]` style switching in Settings → Appearance.
+- **Lyrics on the widget** (optional, Settings → Appearance → Widgets): the line being sung, with syllable-synced
+  lyrics filling word by word, and the next line under it on the large card. Paused while the screen is off.
 - **Fonts** (Settings → Appearance): lyrics font and size (70%–160%) and the Now Playing title/artist font and size
   (Space Grotesk by default) — Poppins, JetBrains Mono, the phone's font, any installed font, or an imported `.ttf` / `.otf`.
 - **Storage & cache** shows the same total as Android's App info, what can be cleared (caches, local covers, lyrics,
