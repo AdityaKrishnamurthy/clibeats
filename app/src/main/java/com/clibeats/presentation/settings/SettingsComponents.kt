@@ -51,7 +51,7 @@ enum class SettingsSection(
 ) {
     APPEARANCE("Appearance"),
     LOCAL_MUSIC("Local music"),
-    STREAMING("Streaming quality"),
+    STREAMING("Playback & quality"),
     GESTURES("Gestures"),
     STORAGE("Storage & cache"),
     DOWNLOADS("Downloads"),

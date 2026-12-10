@@ -200,6 +200,13 @@ class SettingsViewModel
             appPreferences.autoQueueRelated
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
 
+        val automix: StateFlow<Boolean> =
+            appPreferences.automix.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+        fun setAutomix(on: Boolean) {
+            viewModelScope.launch { appPreferences.setAutomix(on) }
+        }
+
         val localMusicFolders: StateFlow<List<String>> =
             appPreferences.localMusicTreeUris
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())

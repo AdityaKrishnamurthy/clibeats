@@ -123,6 +123,7 @@ fun SettingsScreen(
     val waveformColor by viewModel.waveformColor.collectAsStateWithLifecycle()
     val mobileStreamQuality by viewModel.mobileStreamQuality.collectAsStateWithLifecycle()
     val wifiStreamQuality by viewModel.wifiStreamQuality.collectAsStateWithLifecycle()
+    val automix by viewModel.automix.collectAsStateWithLifecycle()
     val waveformHideControls by viewModel.waveformHideControls.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -360,6 +361,8 @@ fun SettingsScreen(
                                 mobile = mobileStreamQuality,
                                 onWifiChange = viewModel::setWifiStreamQuality,
                                 onMobileChange = viewModel::setMobileStreamQuality,
+                                automix = automix,
+                                onAutomixChange = viewModel::setAutomix,
                             )
                         SettingsSection.GESTURES -> GesturesSettingsBlock(gesturesViewModel)
                         SettingsSection.STORAGE ->
@@ -500,7 +503,7 @@ private fun SettingsList(
             rows =
                 listOf(
                     {
-                        SettingsNavRow(Icons.Outlined.GraphicEq, "Streaming quality", summary.streaming) {
+                        SettingsNavRow(Icons.Outlined.GraphicEq, "Playback & quality", summary.streaming) {
                             onOpen(SettingsSection.STREAMING)
                         }
                     },

@@ -46,6 +46,8 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
 - **Shuffle reorders the queue itself:** the playing song moves to the top and the rest is mixed, so the Queue screen,
   next and previous all follow what you see; turning it off restores the original order. A list started while shuffle
   is on plays shuffled.
+- **Automix** (optional, Settings → Playback & quality): the end of a song fades into the next one, and songs
+  that end in a long quiet tail move on as the tail starts. Off on repeat-one and with "pause at end of song".
 - **Sleep timer** — 15 / 30 / 45 / 60 min or end of track (also with repeat-one).
 - **Auto-queue related songs** (optional, off by default) — tapping a song queues the rest of that list after it.
 - **Previous** restarts the song when it's more than 3 s in; press again for the song that played before — local or

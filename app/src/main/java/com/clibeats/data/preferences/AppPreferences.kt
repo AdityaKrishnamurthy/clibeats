@@ -77,6 +77,7 @@ class AppPreferences
             val WAVEFORM_HIDE_CONTROLS = booleanPreferencesKey("waveform_hide_controls")
             val HOME_VIEW = stringPreferencesKey("home_view")
             val AUTO_QUEUE_RELATED = booleanPreferencesKey("auto_queue_related")
+            val AUTOMIX = booleanPreferencesKey("automix")
             val AUTOPLAY_ENABLED = booleanPreferencesKey("autoplay_enabled")
             val ARTWORK_CACHE_MB = intPreferencesKey("artwork_cache_mb")
             val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
@@ -405,6 +406,13 @@ class AppPreferences
 
         suspend fun setAutoQueueRelated(enabled: Boolean) {
             dataStore.edit { it[Keys.AUTO_QUEUE_RELATED] = enabled }
+        }
+
+        /** Automix: fade songs into each other and skip quiet tails between them. Off by default. */
+        val automix: Flow<Boolean> = dataStore.data.map { it[Keys.AUTOMIX] ?: false }
+
+        suspend fun setAutomix(enabled: Boolean) {
+            dataStore.edit { it[Keys.AUTOMIX] = enabled }
         }
 
         suspend fun addLocalMusicTreeUri(uri: String) {
