@@ -170,11 +170,11 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
   Android 9+ uses `DynamicsProcessing`, Android 8 the platform `Equalizer`; **SYSTEM EQ** opens the phone's effects
   panel.
 - **Home-screen widgets:** native `4×2` frosted card (blurred backdrop, artwork, waveform bar & timestamps), `4×1` compact bar, `2×2` square, and `--idle` view, with `[ FROSTED ]` / `[ SOLID TUI ]` style switching in Settings → Appearance.
-- **Animated covers** for local songs: put a GIF or animated WebP next to a song with the same name
-  (`Song.flac` + `Song.webp`) and rescan; it plays on Now Playing (Android 9+), still when paused or when
-  the phone's animations are off.
-- **Lyrics on the widget** (optional, Settings → Appearance → Widgets): the line being sung, with syllable-synced
-  lyrics filling word by word, and the next line under it on the large card. Paused while the screen is off.
+- **Animated covers** appear in Now Playing for supported online tracks and local songs. For a local song, put
+  a GIF or animated WebP beside it with the same name (`Song.flac` + `Song.webp`) and rescan (Android 9+).
+  To use still covers, turn off **Animated covers** in Settings → Appearance → Now Playing.
+- **Widget lyrics** show the current line alongside playback controls on the 4×2 and 4×3 cards. Tap the lyrics
+  icon beside Favorites to see the current and next lines at a larger size. Tap the icon again to return.
 - **Fonts** (Settings → Appearance): lyrics font and size (70%–160%) and the Now Playing title/artist font and size
   (Space Grotesk by default) — Poppins, JetBrains Mono, the phone's font, any installed font, or an imported `.ttf` / `.otf`.
 - **Storage & cache** shows the same total as Android's App info, what can be cleared (caches, local covers, lyrics,
