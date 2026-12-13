@@ -3,5 +3,5 @@
     android:shape="rectangle">
     <!-- Near-zero alpha keeps launcher outline clipping while letting the wallpaper show through. -->
     <solid android:color="#01000000" />
-    <corners android:radius="14dp" />
+    <corners android:radius="22dp" />
 </shape>

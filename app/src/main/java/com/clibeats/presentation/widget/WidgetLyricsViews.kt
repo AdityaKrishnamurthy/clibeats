@@ -22,8 +22,11 @@ internal fun bindLyricsToggle(
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
     val pending = PendingIntent.getBroadcast(context, widgetId, intent, PendingIntent.FLAG_IMMUTABLE)
     val label = if (focused) R.string.widget_show_player else R.string.widget_show_lyrics
+
+    val icon = if (focused) R.drawable.ic_widget_close else R.drawable.ic_widget_lyrics
+    views.setImageViewResource(R.id.widget_btn_lyrics, icon)
     views.setContentDescription(R.id.widget_btn_lyrics, context.getText(label))
-    views.setInt(R.id.widget_btn_lyrics, "setColorFilter", if (focused) colors.accentText else colors.primaryText)
+    views.setInt(R.id.widget_btn_lyrics, "setColorFilter", colors.secondaryText)
     views.setOnClickPendingIntent(R.id.widget_btn_lyrics, pending)
 }
 
@@ -50,9 +53,11 @@ internal fun bindLyricPreview(
     views: RemoteViews,
     snapshot: WidgetStateSnapshot,
     colors: WidgetColors,
+    enoughHeight: Boolean,
 ) {
-    views.setViewVisibility(R.id.widget_lyric_preview, if (snapshot.hasLyric) View.VISIBLE else View.GONE)
-    if (snapshot.hasLyric) views.setTextViewText(R.id.widget_lyric_preview, lyricText(snapshot, colors))
+    val visible = snapshot.hasLyric && enoughHeight
+    views.setViewVisibility(R.id.widget_lyric_preview, if (visible) View.VISIBLE else View.GONE)
+    if (visible) views.setTextViewText(R.id.widget_lyric_preview, lyricText(snapshot, colors))
 }
 
 internal fun lyricText(

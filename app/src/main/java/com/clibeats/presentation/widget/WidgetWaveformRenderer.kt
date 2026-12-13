@@ -12,13 +12,13 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private const val MAX_WIDTH_PX = 1400
-private const val MAX_HEIGHT_PX = 200
+private const val MAX_WIDTH_PX = 768
+private const val MAX_HEIGHT_PX = 44
 private const val BAR_SLOT_FILL = 0.64f
 private const val MIN_BAR_HEIGHT_FRACTION = 0.14f
 private const val INACTIVE_ALPHA = 106
 private const val PLAYED_ALPHA = 238
-private const val WAVEFORM_CHROME_DP = 112
+private const val WAVEFORM_CHROME_DP = 120
 
 /**
  * Draws the deterministic Now Playing waveform directly at the widget's physical pixel size.
@@ -76,7 +76,7 @@ object WidgetWaveformRenderer {
         return out
     }
 
-    // Both cards use 14dp outer padding, 6dp waveform margins and two 36dp time labels.
+    // Both cards use 16dp outer padding, 6dp waveform margins and two 38dp time labels.
     fun contentWidthDp(widgetWidthDp: Int): Int = (widgetWidthDp - WAVEFORM_CHROME_DP).coerceAtLeast(1)
 
     fun barCount(

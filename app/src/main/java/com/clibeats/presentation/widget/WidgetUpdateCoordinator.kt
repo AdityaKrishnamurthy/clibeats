@@ -48,12 +48,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val WIDGET_DEBOUNCE_MS = 250L
-private const val OUTPUT_MAX_CHARS = 12
 private const val LOCAL_PROVIDER = "local"
 
 private data class WallpaperPalette(
@@ -100,8 +101,8 @@ class WidgetUpdateCoordinator
         private var cachedArtworkUrl: String? = null
         private var cachedArtworkBitmap: Bitmap? = null
         private var cachedAssetKey: WidgetVisualAssetKey? = null
-        private var cachedBackdropBitmap: Bitmap? = null
-        private var cachedFramedArtwork: Bitmap? = null
+        private var cachedAssets: WidgetVisualAssets? = null
+        private val renderMutex = Mutex()
 
         // Read in the background once started: asking for wallpaper colours can be slow, and this object is
         // created while the app is starting.
@@ -281,41 +282,32 @@ class WidgetUpdateCoordinator
             )
         }
 
-        private suspend fun pushToLaunchers(snapshot: WidgetStateSnapshot) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids =
-                CliBeatsWidgetComponents.all(context)
-                    .flatMap { component -> manager.getAppWidgetIds(component).toList() }
-                    .distinct()
-            // No widget on the home screen: nothing to draw or save while music plays.
-            if (ids.isEmpty()) return
-            WidgetSnapshotStore.save(context, snapshot)
+        private suspend fun pushToLaunchers(snapshot: WidgetStateSnapshot) =
+            renderMutex.withLock {
+                val manager = AppWidgetManager.getInstance(context)
+                val ids =
+                    CliBeatsWidgetComponents.all(context)
+                        .flatMap { component -> manager.getAppWidgetIds(component).toList() }
+                        .distinct()
+                // No widget on the home screen: nothing to draw or save while music plays.
+                if (ids.isEmpty()) return@withLock
+                WidgetSnapshotStore.save(context, snapshot)
 
-            val artwork = loadArtworkIfChanged(snapshot.artworkUrl)
-            val assetKey = snapshot.toVisualAssetKey(snapshot.accentArgb)
-            val assets =
-                if (cachedAssetKey == assetKey && cachedBackdropBitmap != null) {
-                    WidgetVisualAssets(
-                        backdrop = cachedBackdropBitmap!!,
-                        framedArtwork = cachedFramedArtwork,
-                    )
-                } else {
-                    WidgetBackdropRenderer.render(
-                        artwork = artwork,
-                        snapshot = snapshot,
-                    ).also { rendered ->
-                        cachedAssetKey = assetKey
-                        cachedBackdropBitmap = rendered.backdrop
-                        cachedFramedArtwork = rendered.framedArtwork
-                    }
+                val artwork = loadArtworkIfChanged(snapshot.artworkUrl)
+                val assetKey = snapshot.toVisualAssetKey(snapshot.accentArgb)
+                val assets =
+                    cachedAssets?.takeIf { cachedAssetKey == assetKey }
+                        ?: WidgetBackdropRenderer.render(artwork, snapshot, allowHardware = true).also { rendered ->
+                            cachedAssetKey = assetKey
+                            cachedAssets = rendered
+                        }
+
+                ids.forEach { id ->
+                    val options = manager.getAppWidgetOptions(id)
+                    val views = CliBeatsWidgetRenderer.buildResponsive(context, snapshot, assets, options, id)
+                    manager.updateAppWidget(id, views)
                 }
-
-            ids.forEach { id ->
-                val options = manager.getAppWidgetOptions(id)
-                val views = CliBeatsWidgetRenderer.buildResponsive(context, snapshot, assets, options, id)
-                manager.updateAppWidget(id, views)
             }
-        }
 
         private suspend fun loadArtworkIfChanged(url: String?): Bitmap? =
             when {
@@ -348,10 +340,10 @@ class WidgetUpdateCoordinator
 
         private fun outputBadgeLabel(output: AudioOutput): String =
             when (output.kind) {
-                AudioOutput.Kind.PHONE -> "SPEAKER"
-                AudioOutput.Kind.WIRED -> "WIRED"
-                AudioOutput.Kind.BLUETOOTH -> output.name.ifBlank { "BT" }.take(OUTPUT_MAX_CHARS).uppercase()
-                AudioOutput.Kind.OTHER -> output.name.ifBlank { "EXT" }.take(OUTPUT_MAX_CHARS).uppercase()
+                AudioOutput.Kind.PHONE -> "Speaker"
+                AudioOutput.Kind.WIRED -> output.name.ifBlank { "Wired headphones" }
+                AudioOutput.Kind.BLUETOOTH -> output.name.ifBlank { "Bluetooth" }
+                AudioOutput.Kind.OTHER -> output.name.ifBlank { "External audio device" }
             }
     }
 
