@@ -43,7 +43,9 @@ class TrackUriResolver(
 
                 // 2. Resolve stream URL
                 runCatching {
-                    streamResolver.get().resolve(placeholderTrack(trackId, providerId)).streamUrl
+                    val track = placeholderTrack(trackId, providerId)
+                    val resolver = streamResolver.get()
+                    resolver.resolve(track).streamUrl?.also { resolver.rememberPlaybackBitrate(track, it) }
                 }.getOrElse { error ->
                     if (error is kotlinx.coroutines.CancellationException) throw error
                     throw IOException("Stream resolution failed for $trackId", error)

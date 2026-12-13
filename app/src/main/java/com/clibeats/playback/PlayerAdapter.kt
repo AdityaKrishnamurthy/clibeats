@@ -156,11 +156,6 @@ class PlayerAdapter
                         reason: Int,
                     ) {
                         retriedMediaId = null
-                        val current = player.currentMediaItemIndex
-                        queueController.getOrNull(current)?.let { track ->
-                            val duration = player.duration.takeIf { it > 0 } ?: track.durationMs
-                            formatResolver.resolveTrackBitrate(track, duration)
-                        }
                         updateWakeMode()
                         updateState()
                     }

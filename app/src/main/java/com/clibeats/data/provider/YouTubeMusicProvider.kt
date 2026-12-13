@@ -388,9 +388,11 @@ class YouTubeMusicProvider
         }
 
         /** Bitrate (kbps) of the stream extracted for [trackId], if it's still cached. */
-        fun cachedBitrateKbps(trackId: String): Int? =
-            streamCacheManager
-                .latest(providerId, ProviderId.rawSourceId(providerId, trackId))
+        fun cachedBitrateKbps(
+            trackId: String,
+            streamUrl: String,
+        ): Int? =
+            streamCacheManager.findByUrl(providerId, ProviderId.rawSourceId(providerId, trackId), streamUrl)
                 ?.bitrate
                 ?.takeIf { it > 0 }
                 ?.div(BITS_PER_KBIT)

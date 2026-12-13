@@ -67,13 +67,6 @@ class StreamResolver
                 }
             return when (result) {
                 is ProviderResult.Success -> {
-                    // Keep the extracted bitrate with the song cache entry (key = placeholder URI).
-                    // The song cache entry is the streamed audio, so only playback records its bitrate.
-                    if (!forDownload) {
-                        extractedBitrateKbps(track)?.let { kbps ->
-                            mediaCaches.get().rememberBitrate(TrackUriResolver.placeholderUri(track).toString(), kbps)
-                        }
-                    }
                     track.copy(streamUrl = result.data)
                 }
                 is ProviderResult.Error -> {
@@ -88,20 +81,18 @@ class StreamResolver
             }
         }
 
-        /**
-         * Bitrate known from stream extraction (YouTube streams often carry none in the container,
-         * so the player can't report it). Cheap map lookup; null if unknown.
-         */
         fun knownBitrateKbps(
             track: Track,
             durationMs: Long = 0L,
-        ): Int? =
-            extractedBitrateKbps(track)
-                ?: mediaCaches.get().cachedBitrateKbps(TrackUriResolver.placeholderUri(track).toString(), durationMs)
+        ): Int? = mediaCaches.get().cachedBitrateKbps(TrackUriResolver.placeholderUri(track).toString(), durationMs)
 
-        private fun extractedBitrateKbps(track: Track): Int? {
+        internal fun rememberPlaybackBitrate(
+            track: Track,
+            streamUrl: String,
+        ) {
             val yt = providerRegistry.getProvider(track.providerId) as? YouTubeMusicProvider
-            return yt?.cachedBitrateKbps(track.id)
+            val bitrate = yt?.cachedBitrateKbps(track.id, streamUrl)
+            mediaCaches.get().rememberBitrate(TrackUriResolver.placeholderUri(track).toString(), bitrate)
         }
 
         /** Drops any cached URL so the next resolve hits the provider (used after HTTP 403). */
