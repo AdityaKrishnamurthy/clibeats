@@ -3,13 +3,17 @@
 package com.clibeats.presentation.widget
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
+import android.os.Build
+import android.util.Log
 import com.clibeats.domain.model.WidgetStyle
 import com.clibeats.presentation.theme.CliBeatsThemeMode
 import kotlin.math.min
@@ -17,7 +21,7 @@ import kotlin.math.roundToInt
 
 private const val WASH_WIDTH_PX = 192
 private const val WASH_HEIGHT_PX = 96
-private const val ARTWORK_SIZE_PX = 144
+internal const val ARTWORK_SIZE_PX = 144
 
 private const val DARK_BASE = 0xFF0E0F12.toInt()
 private const val AMOLED_BASE = 0xFF040406.toInt()
@@ -33,6 +37,7 @@ private const val WALLPAPER_BOTTOM_MIX = 0.16f
 data class WidgetVisualAssets(
     val backdrop: Bitmap,
     val framedArtwork: Bitmap?,
+    val hasOpticalRim: Boolean = false,
 )
 
 /**
@@ -45,18 +50,14 @@ object WidgetBackdropRenderer {
     fun render(
         artwork: Bitmap?,
         snapshot: WidgetStateSnapshot,
+        allowHardware: Boolean = false,
     ): WidgetVisualAssets {
-        val backdrop = renderBackdrop(artwork, snapshot)
-        val framedArtwork =
-            artwork?.let {
-                renderFramedArtwork(
-                    source = it,
-                    themeMode = snapshot.themeMode,
-                    accentArgb = snapshot.accentArgb,
-                    isPlaying = snapshot.isPlaying,
-                )
-            }
-        return WidgetVisualAssets(backdrop = backdrop, framedArtwork = framedArtwork)
+        val glass = if (allowHardware) renderLiquidBackdrop(artwork, snapshot) else null
+        return WidgetVisualAssets(
+            backdrop = glass ?: renderBackdrop(artwork, snapshot),
+            framedArtwork = artwork?.let(::renderFramedArtwork),
+            hasOpticalRim = glass != null,
+        )
     }
 
     private fun renderBackdrop(
@@ -74,7 +75,7 @@ object WidgetBackdropRenderer {
                 val tint = blendRgb(baseColor, snapshot.wallpaperPrimaryArgb ?: baseColor, WALLPAPER_TOP_MIX)
                 canvas.drawColor(withAlpha(tint, alpha))
             }
-            WidgetStyle.FROSTED_GLASS -> {
+            WidgetStyle.FROSTED_GLASS, WidgetStyle.LIQUID_GLASS -> {
                 drawGlassWash(canvas, baseColor, snapshot)
                 drawArtGlow(canvas, artwork, snapshot.accentArgb, snapshot.themeMode)
                 applyTriangularDither(out, alpha)
@@ -98,26 +99,32 @@ object WidgetBackdropRenderer {
         }
     }
 
-    private fun renderFramedArtwork(
-        source: Bitmap,
-        themeMode: CliBeatsThemeMode,
-        accentArgb: Int,
-        isPlaying: Boolean,
-    ): Bitmap {
+    private fun renderFramedArtwork(source: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(ARTWORK_SIZE_PX, ARTWORK_SIZE_PX, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val srcRect = centerCropRect(source.width, source.height)
-        val dstRect = Rect(0, 0, ARTWORK_SIZE_PX, ARTWORK_SIZE_PX)
-        canvas.drawBitmap(source, srcRect, dstRect, Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
-
-        val neutral = if (themeMode == CliBeatsThemeMode.LIGHT) Color.BLACK else Color.WHITE
-        val framePaint =
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 2f
-                color = if (isPlaying) withAlpha(accentArgb, 180) else withAlpha(neutral, 72)
+        val crop = centerCropRect(source.width, source.height)
+        val scale = ARTWORK_SIZE_PX.toFloat() / crop.width()
+        val transform =
+            Matrix().apply {
+                setTranslate(-crop.left.toFloat(), -crop.top.toFloat())
+                postScale(scale, scale)
             }
-        canvas.drawRect(1f, 1f, ARTWORK_SIZE_PX - 1f, ARTWORK_SIZE_PX - 1f, framePaint)
+        val paint =
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                shader =
+                    BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                        setLocalMatrix(transform)
+                    }
+            }
+        val size = ARTWORK_SIZE_PX.toFloat()
+        // At the typical 48dp cover size these scale to a 10dp radius and a one pixel hairline.
+        val radius = 30f
+        canvas.drawRoundRect(0f, 0f, size, size, radius, radius, paint)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1f
+        paint.color = withAlpha(Color.WHITE, 60)
+        canvas.drawRoundRect(0.5f, 0.5f, size - 0.5f, size - 0.5f, radius, radius, paint)
         return out
     }
 
@@ -130,6 +137,61 @@ object WidgetBackdropRenderer {
         val top = ((height - side) / 2f).roundToInt()
         return Rect(left, top, left + side, top + side)
     }
+}
+
+@Suppress("TooGenericExceptionCaught") // GPU and buffer failures vary by device and driver.
+private fun renderLiquidBackdrop(
+    artwork: Bitmap?,
+    snapshot: WidgetStateSnapshot,
+): Bitmap? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || snapshot.widgetStyle != WidgetStyle.LIQUID_GLASS) {
+        return null
+    }
+    val base = baseColorFor(snapshot.themeMode)
+    val seed = liquidGlassSource(artwork, snapshot, base)
+    return try {
+        WidgetLiquidGlassRenderer.render(
+            seed,
+            snapshot.themeMode == CliBeatsThemeMode.LIGHT,
+            snapshot.backdropOpacityPercent / 100f,
+        )
+    } catch (error: RuntimeException) {
+        Log.w("WidgetBackdrop", "Liquid glass unavailable; using frosted backdrop", error)
+        null
+    } finally {
+        seed.recycle()
+    }
+}
+
+private fun liquidGlassSource(
+    artwork: Bitmap?,
+    snapshot: WidgetStateSnapshot,
+    base: Int,
+): Bitmap {
+    val source = Bitmap.createBitmap(LIQUID_WIDTH_PX, LIQUID_HEIGHT_PX, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(source)
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    paint.shader =
+        LinearGradient(
+            0f,
+            0f,
+            source.width.toFloat(),
+            source.height.toFloat(),
+            snapshot.wallpaperPrimaryArgb ?: base,
+            snapshot.wallpaperSecondaryArgb ?: snapshot.accentArgb,
+            Shader.TileMode.CLAMP,
+        )
+    canvas.drawPaint(paint)
+    if (artwork != null) {
+        val side = artwork.height.coerceAtMost(artwork.width / 2).coerceAtLeast(1)
+        val left = (artwork.width - side * 2).coerceAtLeast(0) / 2
+        val top = (artwork.height - side) / 2
+        val crop = Rect(left, top, (left + side * 2).coerceAtMost(artwork.width), top + side)
+        paint.shader = null
+        paint.alpha = 180
+        canvas.drawBitmap(artwork, crop, Rect(0, 0, source.width, source.height), paint)
+    }
+    return source
 }
 
 private fun drawGlassWash(
