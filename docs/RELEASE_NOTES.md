@@ -1,3 +1,51 @@
+# CLIBeats v2.12.0 — Release Notes
+
+**Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.12.0.apk` (verify with `SHA256SUMS.txt`)
+
+Change songs without leaving the music: swipe the album cover or the mini player, and choose which direction skips.
+
+## Highlights
+- 👆 **Swipe to skip:** swipe the cover on Now Playing, or the artwork and title on the mini player, to move between songs.
+- ↩️ **Swipe back goes back:** a back-swipe jumps straight to the previous queue entry, even after the restart point.
+- ⚙️ **Make it yours:** turn player swiping off, or reverse it so right skips forward, in **Settings → Gestures**.
+- 📻 **Suggestions on the next page:** when autoplay has queued related tracks, they're already there to swipe into.
+
+## Player swipes
+- **Now Playing:** the album artwork is a pager. Swipe left for the next queued or suggested song, right for the previous one.
+- **Mini player:** flick the artwork and title left or right. It follows your finger a little, ticks once when you pass the threshold, and snaps back on a short drag.
+- Everything stays in sync: skip buttons, auto-advance, Bluetooth and widget controls, and queue reorders all move the cover to the right song.
+- A song queued twice can still be reached by swiping to its position.
+- The other gestures keep working: swipe down to close, swipe up for lyrics, and the waveform is still scrub-only.
+
+## Gesture settings
+- **Swipe to skip songs** (on by default): enables the Now Playing and mini-player swipes.
+- **Reverse player swipe** (off by default): right skips forward and left skips back.
+- **Reset** restores both, along with your other gesture settings.
+
+## Notes
+- Swiping back always goes to the previous queue entry instead of restarting the current song. Use the Previous button when you want the restart-first behavior.
+- Autoplay suggestions only appear when autoplay is on, the queue is not on repeat, and the device is online.
+
+---
+
+# CLIBeats v2.11.1 — Release Notes
+
+**Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.11.1.apk` (verify with `SHA256SUMS.txt`)
+
+A small widget fix: the output device now shows as a clear icon instead of a text badge.
+
+## Highlights
+- 🎧 **Crisp output icons:** the widget shows headphones, Bluetooth or a speaker, not `[ SPEAKER ]` text.
+- ♿ **Readable labels:** screen readers still get the device's name.
+
+## Home-screen widgets
+- The medium and large widgets draw a vector icon for the current output: headphones for wired, Bluetooth for wireless, and a speaker for the phone or other outputs.
+- Wireless and wired icons use the accent colour; the speaker uses secondary text, so it stays quiet.
+- A short medium card hides the icon to keep the controls in view.
+- The widget refreshes when the output *type* changes, not just the name.
+
+---
+
 # CLIBeats v2.11.0 — Release Notes
 
 **Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.11.0.apk` (verify with `SHA256SUMS.txt`)

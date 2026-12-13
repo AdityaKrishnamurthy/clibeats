@@ -22,8 +22,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // CI passes -PversionName=1.2.3 -PversionCode=10203 from the git tag (major*10000 + minor*100 + patch).
-        versionCode = providers.gradleProperty("versionCode").orElse("21101").get().toInt()
-        versionName = providers.gradleProperty("versionName").orElse("2.11.1").get()
+        versionCode = providers.gradleProperty("versionCode").orElse("21200").get().toInt()
+        versionName = providers.gradleProperty("versionName").orElse("2.12.0").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
