@@ -3,17 +3,14 @@
 package com.clibeats.presentation.widget
 
 import android.app.PendingIntent
-import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.os.BundleCompat
 import com.clibeats.MainActivity
 import com.clibeats.R
 import com.clibeats.domain.model.WidgetStyle
@@ -30,7 +27,7 @@ enum class WidgetSizeBucket {
     LARGE_CARD,
 }
 
-private data class WidgetColors(
+internal data class WidgetColors(
     val primaryText: Int,
     val secondaryText: Int,
     val accentText: Int,
@@ -57,6 +54,16 @@ private const val TEXT_SECONDARY_DARK = 0xFFA8A8A8.toInt()
 private const val TEXT_PRIMARY_LIGHT = 0xFF111111.toInt()
 private const val TEXT_SECONDARY_LIGHT = 0xFF555555.toInt()
 
+private data class WidgetPlacement(
+    val size: SizeF,
+    val widgetId: Int,
+    val focused: Boolean,
+) {
+    val widthDp: Int get() = size.width.roundToInt()
+    val heightDp: Int get() = size.height.roundToInt()
+    val bucket: WidgetSizeBucket get() = CliBeatsWidgetRenderer.resolveBucket(widthDp, heightDp)
+}
+
 /** Builds OEM-hardened, responsive RemoteViews across 2x1, 2x2, 4x1, 4x2, 4x3, and Idle states. */
 object CliBeatsWidgetRenderer {
     fun buildResponsive(
@@ -64,27 +71,19 @@ object CliBeatsWidgetRenderer {
         snapshot: WidgetStateSnapshot,
         assets: WidgetVisualAssets,
         options: Bundle?,
+        widgetId: Int,
     ): RemoteViews {
-        // Build only the resolved size. Packing every bitmap variant into a RemoteViews(Map)
-        // doubles/triples high-DPI waveform bytes and can exceed launcher Binder limits.
-        val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val minWidth = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250) ?: 250
-        val minHeight = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 120) ?: 120
-        val maxWidth = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minWidth) ?: minWidth
-        val maxHeight = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minHeight) ?: minHeight
-        val sizes =
-            options?.let {
-                BundleCompat.getParcelableArrayList(it, AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
-            }
-        val size =
-            if (landscape) {
-                sizes?.maxByOrNull { it.width } ?: SizeF(maxWidth.toFloat(), minHeight.toFloat())
-            } else {
-                sizes?.minByOrNull { it.width } ?: SizeF(minWidth.toFloat(), maxHeight.toFloat())
-            }
-        val width = size.width.roundToInt()
-        val height = size.height.roundToInt()
-        return buildForBucket(context, snapshot, assets, width, height)
+        val size = resolveSize(context, options)
+        val focused = options?.getBoolean(CliBeatsWidgetProvider.OPTION_LYRICS_FOCUSED) == true
+        return buildForBucket(context, snapshot, assets, WidgetPlacement(size, widgetId, focused))
+    }
+
+    internal fun showsLyrics(
+        context: Context,
+        options: Bundle,
+    ): Boolean {
+        val size = resolveSize(context, options)
+        return resolveBucket(size.width.roundToInt(), size.height.roundToInt()).supportsLyrics
     }
 
     internal fun resolveBucket(
@@ -98,241 +97,216 @@ object CliBeatsWidgetRenderer {
             height >= LARGE_MIN_HEIGHT_DP -> WidgetSizeBucket.LARGE_CARD
             else -> WidgetSizeBucket.MEDIUM_CARD
         }
+}
 
-    private fun colorsFor(snapshot: WidgetStateSnapshot): WidgetColors {
-        val isLight = snapshot.themeMode == CliBeatsThemeMode.LIGHT
-        return WidgetColors(
-            primaryText = if (isLight) TEXT_PRIMARY_LIGHT else TEXT_PRIMARY_DARK,
-            secondaryText = if (isLight) TEXT_SECONDARY_LIGHT else TEXT_SECONDARY_DARK,
-            accentText = WidgetBackdropRenderer.ensureReadableAccent(snapshot.accentArgb, isLight),
-        )
+private fun colorsFor(snapshot: WidgetStateSnapshot): WidgetColors {
+    val isLight = snapshot.themeMode == CliBeatsThemeMode.LIGHT
+    return WidgetColors(
+        primaryText = if (isLight) TEXT_PRIMARY_LIGHT else TEXT_PRIMARY_DARK,
+        secondaryText = if (isLight) TEXT_SECONDARY_LIGHT else TEXT_SECONDARY_DARK,
+        accentText = WidgetBackdropRenderer.ensureReadableAccent(snapshot.accentArgb, isLight),
+    )
+}
+
+private fun buildForBucket(
+    context: Context,
+    snapshot: WidgetStateSnapshot,
+    assets: WidgetVisualAssets,
+    placement: WidgetPlacement,
+): RemoteViews {
+    val bucket = placement.bucket
+    val colors = colorsFor(snapshot)
+    if (!snapshot.hasTrack) return buildIdle(context, snapshot, assets, colors)
+    val lyricsOnly = bucket.supportsLyrics && placement.focused
+
+    val views = RemoteViews(context.packageName, widgetLayout(bucket, lyricsOnly))
+    views.setImageViewBitmap(R.id.widget_backdrop, assets.backdrop)
+    bindGlassLayers(views, snapshot, colors)
+    if (assets.framedArtwork != null) {
+        views.setImageViewBitmap(R.id.widget_artwork, assets.framedArtwork)
+    } else {
+        views.setImageViewResource(R.id.widget_artwork, R.drawable.ic_stat_clibeats)
     }
+    val showArtwork = bucket != WidgetSizeBucket.MINI_PILL || placement.widthDp >= MINI_ARTWORK_WIDTH_DP
+    views.setViewVisibility(R.id.widget_artwork, if (showArtwork) View.VISIBLE else View.GONE)
 
-    private fun buildForBucket(
-        context: Context,
-        snapshot: WidgetStateSnapshot,
-        assets: WidgetVisualAssets,
-        widthDp: Int,
-        heightDp: Int,
-    ): RemoteViews {
-        val bucket = resolveBucket(widthDp, heightDp)
-        val colors = colorsFor(snapshot)
-        if (!snapshot.hasTrack) return buildIdle(context, snapshot, assets, colors)
+    val prefix = if (snapshot.isPlaying) "▸ " else "‖ "
+    views.setTextViewText(R.id.widget_title, if (lyricsOnly) snapshot.title else "$prefix${snapshot.title}")
+    views.setTextColor(R.id.widget_title, colors.primaryText)
 
-        val layoutId =
-            when (bucket) {
-                WidgetSizeBucket.MINI_PILL -> R.layout.widget_clibeats_mini
-                WidgetSizeBucket.SMALL_SQUARE -> R.layout.widget_clibeats_small
-                WidgetSizeBucket.COMPACT_BAR -> R.layout.widget_clibeats_compact
-                WidgetSizeBucket.MEDIUM_CARD -> R.layout.widget_clibeats_medium
-                WidgetSizeBucket.LARGE_CARD -> R.layout.widget_clibeats_large
-            }
-
-        val views = RemoteViews(context.packageName, layoutId)
-        views.setImageViewBitmap(R.id.widget_backdrop, assets.backdrop)
-        bindGlassLayers(views, snapshot, colors)
-        if (assets.framedArtwork != null) {
-            views.setImageViewBitmap(R.id.widget_artwork, assets.framedArtwork)
-        } else {
-            views.setImageViewResource(R.id.widget_artwork, R.drawable.ic_stat_clibeats)
-        }
-        val showArtwork = bucket != WidgetSizeBucket.MINI_PILL || widthDp >= MINI_ARTWORK_WIDTH_DP
-        views.setViewVisibility(R.id.widget_artwork, if (showArtwork) View.VISIBLE else View.GONE)
-
-        val prefix = if (snapshot.isPlaying) "▸ " else "‖ "
-        views.setTextViewText(R.id.widget_title, "$prefix${snapshot.title}")
-        views.setTextColor(R.id.widget_title, colors.primaryText)
-
-        val subtitle =
-            if (bucket == WidgetSizeBucket.COMPACT_BAR && snapshot.codecLabel.isNotBlank()) {
-                "${snapshot.artist} · ${snapshot.codecLabel}"
-            } else {
-                snapshot.artist
-            }
-        views.setTextViewText(R.id.widget_artist, subtitle)
+    if (bucket.supportsLyrics) {
+        bindLyricsToggle(context, views, placement.widgetId, lyricsOnly, colors)
+    }
+    views.setOnClickPendingIntent(R.id.widget_root, WidgetActions.openApp(context, openPlayer = true))
+    if (lyricsOnly) {
+        bindLyricsMode(context, views, snapshot, colors)
+    } else {
+        views.setTextViewText(R.id.widget_artist, subtitleFor(snapshot, bucket))
         views.setTextColor(R.id.widget_artist, colors.secondaryText)
-
-        bindOptionalHeaders(views, snapshot, bucket, colors, heightDp)
-        bindWaveform(context, views, snapshot, bucket, widthDp)
+        bindOptionalHeaders(views, snapshot, bucket, colors)
+        if (bucket == WidgetSizeBucket.MEDIUM_CARD) bindLyricPreview(views, snapshot, colors)
+        bindWaveform(context, views, snapshot, placement)
         bindControls(context, views, snapshot, bucket, colors)
-        views.setOnClickPendingIntent(R.id.widget_root, WidgetActions.openApp(context, openPlayer = true))
-        return views
     }
+    return views
+}
 
-    private fun buildIdle(
-        context: Context,
-        snapshot: WidgetStateSnapshot,
-        assets: WidgetVisualAssets,
-        colors: WidgetColors,
-    ): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_clibeats_idle)
-        views.setImageViewBitmap(R.id.widget_backdrop, assets.backdrop)
-        bindGlassLayers(views, snapshot, colors)
-        views.setTextColor(R.id.widget_idle_prompt, colors.secondaryText)
-        views.setTextColor(R.id.widget_idle_hint, colors.primaryText)
-        views.setTextColor(R.id.widget_btn_resume, colors.accentText)
+private fun buildIdle(
+    context: Context,
+    snapshot: WidgetStateSnapshot,
+    assets: WidgetVisualAssets,
+    colors: WidgetColors,
+): RemoteViews {
+    val views = RemoteViews(context.packageName, R.layout.widget_clibeats_idle)
+    views.setImageViewBitmap(R.id.widget_backdrop, assets.backdrop)
+    bindGlassLayers(views, snapshot, colors)
+    views.setTextColor(R.id.widget_idle_prompt, colors.secondaryText)
+    views.setTextColor(R.id.widget_idle_hint, colors.primaryText)
+    views.setTextColor(R.id.widget_btn_resume, colors.accentText)
 
-        views.setOnClickPendingIntent(
-            R.id.widget_btn_resume,
-            WidgetActions.service(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, REQ_PLAY_PAUSE),
-        )
-        views.setOnClickPendingIntent(R.id.widget_root, WidgetActions.openApp(context, openPlayer = false))
-        return views
+    views.setOnClickPendingIntent(
+        R.id.widget_btn_resume,
+        WidgetActions.service(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, REQ_PLAY_PAUSE),
+    )
+    views.setOnClickPendingIntent(R.id.widget_root, WidgetActions.openApp(context, openPlayer = false))
+    return views
+}
+
+private fun bindGlassLayers(
+    views: RemoteViews,
+    snapshot: WidgetStateSnapshot,
+    colors: WidgetColors,
+) {
+    val isFrosted = snapshot.widgetStyle == WidgetStyle.FROSTED_GLASS
+    views.setViewVisibility(R.id.widget_grain, if (isFrosted) View.VISIBLE else View.GONE)
+    views.setViewVisibility(R.id.widget_rim, if (isFrosted) View.VISIBLE else View.GONE)
+    views.setImageViewResource(
+        R.id.widget_rim,
+        if (snapshot.themeMode == CliBeatsThemeMode.LIGHT) {
+            R.drawable.widget_glass_rim_light
+        } else {
+            R.drawable.widget_glass_rim_dark
+        },
+    )
+    val accentBarColor = if (snapshot.isPlaying) colors.accentText else Color.TRANSPARENT
+    views.setInt(R.id.widget_accent_bar, "setBackgroundColor", accentBarColor)
+}
+
+private fun bindOptionalHeaders(
+    views: RemoteViews,
+    snapshot: WidgetStateSnapshot,
+    bucket: WidgetSizeBucket,
+    colors: WidgetColors,
+) {
+    if (bucket == WidgetSizeBucket.LARGE_CARD || bucket == WidgetSizeBucket.SMALL_SQUARE) {
+        val prompt = if (snapshot.isPlaying) "> now_playing" else "> paused"
+        views.setTextViewText(R.id.widget_prompt, prompt)
+        views.setTextColor(R.id.widget_prompt, colors.secondaryText)
     }
-
-    private fun bindGlassLayers(
-        views: RemoteViews,
-        snapshot: WidgetStateSnapshot,
-        colors: WidgetColors,
-    ) {
-        val isFrosted = snapshot.widgetStyle == WidgetStyle.FROSTED_GLASS
-        views.setViewVisibility(R.id.widget_grain, if (isFrosted) View.VISIBLE else View.GONE)
-        views.setViewVisibility(R.id.widget_rim, if (isFrosted) View.VISIBLE else View.GONE)
-        views.setImageViewResource(
-            R.id.widget_rim,
-            if (snapshot.themeMode == CliBeatsThemeMode.LIGHT) {
-                R.drawable.widget_glass_rim_light
-            } else {
-                R.drawable.widget_glass_rim_dark
-            },
-        )
-        val accentBarColor = if (snapshot.isPlaying) colors.accentText else Color.TRANSPARENT
-        views.setInt(R.id.widget_accent_bar, "setBackgroundColor", accentBarColor)
-    }
-
-    private fun bindOptionalHeaders(
-        views: RemoteViews,
-        snapshot: WidgetStateSnapshot,
-        bucket: WidgetSizeBucket,
-        colors: WidgetColors,
-        heightDp: Int,
-    ) {
-        val shortCard = bucket == WidgetSizeBucket.MEDIUM_CARD && heightDp < SHORT_CARD_HEIGHT_DP
-        val showsHeader =
-            bucket == WidgetSizeBucket.MEDIUM_CARD ||
-                bucket == WidgetSizeBucket.LARGE_CARD ||
-                bucket == WidgetSizeBucket.SMALL_SQUARE
-        if (showsHeader) {
-            views.setViewVisibility(R.id.widget_prompt, if (shortCard) View.GONE else View.VISIBLE)
-            val prompt = if (snapshot.isPlaying) "> now_playing" else "> paused"
-            views.setTextViewText(R.id.widget_prompt, prompt)
-            views.setTextColor(R.id.widget_prompt, colors.secondaryText)
-        }
-        val showsTrackDetails = bucket == WidgetSizeBucket.MEDIUM_CARD || bucket == WidgetSizeBucket.LARGE_CARD
-        if (showsTrackDetails) {
-            bindOutputIcon(views, snapshot, colors.accentText, colors.secondaryText, shortCard)
-
-            val metaLine =
-                listOf(snapshot.sourceLabel, snapshot.codecLabel)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · ")
-            if (!shortCard && metaLine.isNotBlank()) {
-                views.setViewVisibility(R.id.widget_meta, View.VISIBLE)
-                views.setTextViewText(R.id.widget_meta, "[$metaLine]")
-                views.setTextColor(R.id.widget_meta, colors.accentText)
-            } else {
-                views.setViewVisibility(R.id.widget_meta, View.GONE)
-            }
-        }
-        if (bucket == WidgetSizeBucket.LARGE_CARD) {
-            views.setTextViewText(
-                R.id.widget_secondary_line,
-                "next: ${snapshot.upNextLabel.ifBlank { "queue end" }}",
-            )
-            views.setTextColor(R.id.widget_secondary_line, colors.secondaryText)
-        }
-    }
-
-    private fun bindWaveform(
-        context: Context,
-        views: RemoteViews,
-        snapshot: WidgetStateSnapshot,
-        bucket: WidgetSizeBucket,
-        widthDp: Int,
-    ) {
-        if (bucket != WidgetSizeBucket.MEDIUM_CARD && bucket != WidgetSizeBucket.LARGE_CARD) return
-        if (snapshot.trackId.isNullOrBlank() || snapshot.durationMs <= 0L) {
-            views.setViewVisibility(R.id.widget_waveform_row, View.GONE)
-            return
-        }
-
-        val isLarge = bucket == WidgetSizeBucket.LARGE_CARD
-        val density = context.resources.displayMetrics.density
-        val waveformWidthDp = WidgetWaveformRenderer.contentWidthDp(widthDp)
-        val widthPx = (waveformWidthDp * density).roundToInt()
-        val heightDp = if (isLarge) LARGE_WAVEFORM_HEIGHT_DP else MEDIUM_WAVEFORM_HEIGHT_DP
-        val heightPx = (heightDp * density).roundToInt()
-        val barCount = WidgetWaveformRenderer.barCount(waveformWidthDp, isLarge)
-        val waveformBitmap = WidgetWaveformRenderer.render(snapshot, widthPx, heightPx, barCount)
-        val secondaryText = colorsFor(snapshot).secondaryText
-
-        views.setViewVisibility(R.id.widget_waveform_row, View.VISIBLE)
-        views.setImageViewBitmap(R.id.widget_waveform, waveformBitmap)
-        views.setTextViewText(R.id.widget_time_elapsed, formatTime(snapshot.positionMs))
-        views.setTextColor(R.id.widget_time_elapsed, secondaryText)
-        views.setTextViewText(R.id.widget_time_total, formatTime(snapshot.durationMs))
-        views.setTextColor(R.id.widget_time_total, secondaryText)
-        bindSeekTargets(context, views, snapshot, waveformWidthDp)
-    }
-
-    private fun bindSeekTargets(
-        context: Context,
-        views: RemoteViews,
-        snapshot: WidgetStateSnapshot,
-        widthDp: Int,
-    ) {
-        val id = snapshot.trackId ?: return
-        views.removeAllViews(R.id.widget_waveform_seek_targets)
-        for (percent in widgetSeekTargets(widthDp)) {
-            val time = formatTime(snapshot.durationMs * percent / 100)
-            val target = RemoteViews(context.packageName, R.layout.widget_waveform_seek_target)
-            target.setContentDescription(
-                R.id.widget_waveform_seek_target,
-                context.getString(R.string.widget_seek_to, time),
-            )
-            target.setOnClickPendingIntent(R.id.widget_waveform_seek_target, WidgetActions.seek(context, id, percent))
-            views.addView(R.id.widget_waveform_seek_targets, target)
-        }
-    }
-
-    private fun bindControls(
-        context: Context,
-        views: RemoteViews,
-        snapshot: WidgetStateSnapshot,
-        bucket: WidgetSizeBucket,
-        colors: WidgetColors,
-    ) {
-        val isWide = bucket == WidgetSizeBucket.MEDIUM_CARD || bucket == WidgetSizeBucket.LARGE_CARD
-        val playLabel =
-            when {
-                isWide && snapshot.isPlaying -> "[ ‖ PAUSE ]"
-                isWide -> "[ ▶ PLAY ]"
-                snapshot.isPlaying -> "[ ‖ ]"
-                else -> "[ ▶ ]"
-            }
-        views.setTextViewText(R.id.widget_btn_play_pause, playLabel)
-        views.setTextColor(R.id.widget_btn_play_pause, colors.accentText)
-        views.setOnClickPendingIntent(
-            R.id.widget_btn_play_pause,
-            WidgetActions.service(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, REQ_PLAY_PAUSE),
-        )
-
-        val showsTransport =
-            bucket == WidgetSizeBucket.MEDIUM_CARD ||
-                bucket == WidgetSizeBucket.LARGE_CARD ||
-                bucket == WidgetSizeBucket.COMPACT_BAR
-        if (showsTransport) {
-            bindTransport(context, views, colors)
-        }
-        val showsLike =
-            bucket == WidgetSizeBucket.MEDIUM_CARD ||
-                bucket == WidgetSizeBucket.LARGE_CARD ||
-                bucket == WidgetSizeBucket.SMALL_SQUARE
-        if (showsLike) {
-            bindLike(context, views, snapshot, colors)
-        }
+    if (bucket == WidgetSizeBucket.LARGE_CARD) {
+        bindOutputIcon(views, snapshot, colors.accentText, colors.secondaryText)
+        bindMetaRow(views, snapshot, colors)
+        val upNext = snapshot.upNextLabel.ifBlank { "queue end" }
+        val secondaryLine = if (snapshot.hasLyric) lyricText(snapshot, colors) else "next: $upNext"
+        views.setTextViewText(R.id.widget_secondary_line, secondaryLine)
+        views.setTextColor(R.id.widget_secondary_line, colors.secondaryText)
     }
 }
+
+private fun bindWaveform(
+    context: Context,
+    views: RemoteViews,
+    snapshot: WidgetStateSnapshot,
+    placement: WidgetPlacement,
+) {
+    val bucket = placement.bucket
+    if (!bucket.supportsLyrics) return
+    val mediumWithLyrics = bucket == WidgetSizeBucket.MEDIUM_CARD && snapshot.hasLyric
+    val hideForPreview = mediumWithLyrics && placement.heightDp < SHORT_CARD_HEIGHT_DP
+    if (snapshot.trackId.isNullOrBlank() || snapshot.durationMs <= 0L || hideForPreview) {
+        views.setViewVisibility(R.id.widget_waveform_row, View.GONE)
+        return
+    }
+
+    val isLarge = bucket == WidgetSizeBucket.LARGE_CARD
+    val density = context.resources.displayMetrics.density
+    val waveformWidthDp = WidgetWaveformRenderer.contentWidthDp(placement.widthDp)
+    val widthPx = (waveformWidthDp * density).roundToInt()
+    val waveformHeightDp = if (isLarge) LARGE_WAVEFORM_HEIGHT_DP else MEDIUM_WAVEFORM_HEIGHT_DP
+    val heightPx = (waveformHeightDp * density).roundToInt()
+    val barCount = WidgetWaveformRenderer.barCount(waveformWidthDp, isLarge)
+    val waveformBitmap = WidgetWaveformRenderer.render(snapshot, widthPx, heightPx, barCount)
+    val secondaryText = colorsFor(snapshot).secondaryText
+
+    views.setViewVisibility(R.id.widget_waveform_row, View.VISIBLE)
+    views.setImageViewBitmap(R.id.widget_waveform, waveformBitmap)
+    views.setTextViewText(R.id.widget_time_elapsed, formatTime(snapshot.positionMs))
+    views.setTextColor(R.id.widget_time_elapsed, secondaryText)
+    views.setTextViewText(R.id.widget_time_total, formatTime(snapshot.durationMs))
+    views.setTextColor(R.id.widget_time_total, secondaryText)
+    bindSeekTargets(context, views, snapshot, waveformWidthDp)
+}
+
+private fun bindSeekTargets(
+    context: Context,
+    views: RemoteViews,
+    snapshot: WidgetStateSnapshot,
+    widthDp: Int,
+) {
+    val id = snapshot.trackId ?: return
+    views.removeAllViews(R.id.widget_waveform_seek_targets)
+    for (percent in widgetSeekTargets(widthDp)) {
+        val time = formatTime(snapshot.durationMs * percent / 100)
+        val target = RemoteViews(context.packageName, R.layout.widget_waveform_seek_target)
+        target.setContentDescription(
+            R.id.widget_waveform_seek_target,
+            context.getString(R.string.widget_seek_to, time),
+        )
+        target.setOnClickPendingIntent(R.id.widget_waveform_seek_target, WidgetActions.seek(context, id, percent))
+        views.addView(R.id.widget_waveform_seek_targets, target)
+    }
+}
+
+private fun bindControls(
+    context: Context,
+    views: RemoteViews,
+    snapshot: WidgetStateSnapshot,
+    bucket: WidgetSizeBucket,
+    colors: WidgetColors,
+) {
+    val isWide = bucket == WidgetSizeBucket.MEDIUM_CARD || bucket == WidgetSizeBucket.LARGE_CARD
+    val playLabel =
+        when {
+            isWide && snapshot.isPlaying -> "[ ‖ PAUSE ]"
+            isWide -> "[ ▶ PLAY ]"
+            snapshot.isPlaying -> "[ ‖ ]"
+            else -> "[ ▶ ]"
+        }
+    views.setTextViewText(R.id.widget_btn_play_pause, playLabel)
+    views.setTextColor(R.id.widget_btn_play_pause, colors.accentText)
+    views.setOnClickPendingIntent(
+        R.id.widget_btn_play_pause,
+        WidgetActions.service(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, REQ_PLAY_PAUSE),
+    )
+
+    val showsTransport =
+        bucket == WidgetSizeBucket.MEDIUM_CARD ||
+            bucket == WidgetSizeBucket.LARGE_CARD ||
+            bucket == WidgetSizeBucket.COMPACT_BAR
+    if (showsTransport) {
+        bindTransport(context, views, colors)
+    }
+    val showsLike =
+        bucket == WidgetSizeBucket.MEDIUM_CARD ||
+            bucket == WidgetSizeBucket.LARGE_CARD ||
+            bucket == WidgetSizeBucket.SMALL_SQUARE
+    if (showsLike) {
+        bindLike(context, views, snapshot, colors)
+    }
+}
+
+private val WidgetSizeBucket.supportsLyrics: Boolean
+    get() = this == WidgetSizeBucket.MEDIUM_CARD || this == WidgetSizeBucket.LARGE_CARD
 
 internal fun widgetSeekTargets(widthDp: Int): List<Int> {
     val count = (widthDp / 32).coerceIn(3, 8)
@@ -419,9 +393,7 @@ private fun bindOutputIcon(
     snapshot: WidgetStateSnapshot,
     accentText: Int,
     secondaryText: Int,
-    shortCard: Boolean,
 ) {
-    views.setViewVisibility(R.id.widget_output_icon, if (shortCard) View.GONE else View.VISIBLE)
     val (iconRes, iconTint) =
         when (snapshot.outputIcon) {
             WidgetOutputIcon.BLUETOOTH -> R.drawable.ic_widget_output_bluetooth to accentText
@@ -434,4 +406,29 @@ private fun bindOutputIcon(
         R.id.widget_output_icon,
         snapshot.outputLabel.ifBlank { snapshot.outputIcon.name },
     )
+}
+
+private fun subtitleFor(
+    snapshot: WidgetStateSnapshot,
+    bucket: WidgetSizeBucket,
+): CharSequence =
+    when {
+        bucket != WidgetSizeBucket.COMPACT_BAR -> snapshot.artist
+        snapshot.codecLabel.isNotBlank() -> "${snapshot.artist} · ${snapshot.codecLabel}"
+        else -> snapshot.artist
+    }
+
+/** The source and codec row in player mode. */
+private fun bindMetaRow(
+    views: RemoteViews,
+    snapshot: WidgetStateSnapshot,
+    colors: WidgetColors,
+) {
+    val metaLine = listOf(snapshot.sourceLabel, snapshot.codecLabel).filter { it.isNotBlank() }.joinToString(" · ")
+    val visible = metaLine.isNotBlank()
+    views.setViewVisibility(R.id.widget_meta, if (visible) View.VISIBLE else View.GONE)
+    if (visible) {
+        views.setTextViewText(R.id.widget_meta, "[$metaLine]")
+        views.setTextColor(R.id.widget_meta, colors.accentText)
+    }
 }

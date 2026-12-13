@@ -11,12 +11,17 @@ import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import androidx.compose.ui.graphics.toArgb
 import coil.ImageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.clibeats.data.lyrics.LocalLyricsRepository
+import com.clibeats.data.lyrics.online.OnlineLyricsRepository
+import com.clibeats.data.lyrics.online.OnlineLyricsResult
 import com.clibeats.data.preferences.AppPreferences
 import com.clibeats.domain.model.AudioOutput
+import com.clibeats.domain.model.Lyrics
 import com.clibeats.domain.model.PlaybackState
 import com.clibeats.domain.model.Track
 import com.clibeats.domain.model.WidgetStyle
@@ -38,6 +43,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -46,6 +54,7 @@ import javax.inject.Singleton
 
 private const val WIDGET_DEBOUNCE_MS = 250L
 private const val OUTPUT_MAX_CHARS = 12
+private const val LOCAL_PROVIDER = "local"
 
 private data class WallpaperPalette(
     val primary: Int?,
@@ -58,6 +67,12 @@ private data class WidgetChrome(
     val widgetStyle: WidgetStyle,
     val widgetOpacityPercent: Int?,
     val wallpaper: WallpaperPalette,
+)
+
+private data class WidgetTrackLyrics(
+    val trackId: String,
+    val loading: Boolean,
+    val lyrics: Lyrics? = null,
 )
 
 /**
@@ -74,10 +89,13 @@ class WidgetUpdateCoordinator
         private val audioOutputMonitor: AudioOutputMonitor,
         private val appPreferences: AppPreferences,
         private val imageLoader: Lazy<ImageLoader>,
+        private val localLyrics: LocalLyricsRepository,
+        private val onlineLyrics: OnlineLyricsRepository,
     ) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val started = AtomicBoolean(false)
         private val manualRefresh = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        private val hasLyricsWidget = MutableStateFlow(false)
 
         private var cachedArtworkUrl: String? = null
         private var cachedArtworkBitmap: Bitmap? = null
@@ -103,13 +121,14 @@ class WidgetUpdateCoordinator
                 }
             }
 
-        @OptIn(FlowPreview::class)
+        @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         fun start() {
             if (!started.compareAndSet(false, true)) return
             registerWallpaperListener()
 
             scope.launch {
                 wallpaperPalette.value = readWallpaperPalette()
+                refreshLyricsWidgetState()
                 val likedIdsFlow = libraryRepository.getLikedSongs().map { list -> list.mapTo(HashSet()) { it.id } }
                 val chromeFlow =
                     combine(
@@ -121,15 +140,37 @@ class WidgetUpdateCoordinator
                         ::WidgetChrome,
                     )
 
+                val lyricsFlow =
+                    combine(
+                        hasLyricsWidget,
+                        playbackRepository.playbackState
+                            .map { it.currentTrack }
+                            .distinctUntilChanged { a, b -> a?.id == b?.id },
+                    ) { on, track -> track.takeIf { on } }
+                        .distinctUntilChanged { a, b -> a?.id == b?.id }
+                        .flatMapLatest { track ->
+                            if (track == null) {
+                                flowOf<WidgetTrackLyrics?>(null)
+                            } else {
+                                flow {
+                                    emit(WidgetTrackLyrics(track.id, loading = true))
+                                    val lyrics = runCatching { lyricsFor(track) }.getOrNull()
+                                    emit(WidgetTrackLyrics(track.id, loading = false, lyrics = lyrics))
+                                }
+                            }
+                        }
+                val playbackWithLyrics =
+                    combine(playbackRepository.playbackState, lyricsFlow) { playback, lyrics -> playback to lyrics }
+
                 val snapshotFlow =
                     combine(
-                        playbackRepository.playbackState,
+                        playbackWithLyrics,
                         likedIdsFlow,
                         audioOutputMonitor.current,
                         chromeFlow,
                         playbackRepository.queueState,
-                    ) { playback, likedIds, output, chrome, queue ->
-                        buildSnapshot(playback, likedIds, output, chrome, queue)
+                    ) { (playback, lyrics), likedIds, output, chrome, queue ->
+                        buildSnapshot(playback, likedIds, output, chrome, queue, lyrics)
                     }
                         .distinctUntilChanged { a, b -> a.toRenderKey() == b.toRenderKey() }
                         .debounce(WIDGET_DEBOUNCE_MS)
@@ -145,7 +186,21 @@ class WidgetUpdateCoordinator
         }
 
         fun requestImmediateRefresh() {
-            manualRefresh.tryEmit(Unit)
+            start()
+            scope.launch {
+                refreshLyricsWidgetState()
+                manualRefresh.emit(Unit)
+            }
+        }
+
+        private fun refreshLyricsWidgetState() {
+            val manager = AppWidgetManager.getInstance(context)
+            hasLyricsWidget.value =
+                CliBeatsWidgetComponents.all(context).any { component ->
+                    manager.getAppWidgetIds(component).any { id ->
+                        CliBeatsWidgetRenderer.showsLyrics(context, manager.getAppWidgetOptions(id))
+                    }
+                }
         }
 
         private fun buildSnapshot(
@@ -154,8 +209,12 @@ class WidgetUpdateCoordinator
             output: AudioOutput,
             chrome: WidgetChrome,
             queue: List<Track>,
+            lyrics: WidgetTrackLyrics?,
         ): WidgetStateSnapshot {
             val track = playback.currentTrack
+            val trackLyrics = lyrics?.takeIf { it.trackId == track?.id }
+            // With the screen off nobody reads the widget: don't redraw it for every sung word.
+            val lyric = if (power.isInteractive) widgetLyricAt(trackLyrics?.lyrics, playback.positionMs) else null
             val upNext =
                 playback.currentIndex
                     .takeIf { it >= 0 }
@@ -186,8 +245,21 @@ class WidgetUpdateCoordinator
                 widgetOpacityPercent = chrome.widgetOpacityPercent,
                 positionMs = playback.positionMs,
                 durationMs = playback.durationMs,
+                lyricLine = lyric?.current.orEmpty(),
+                lyricSungChars = lyric?.sungChars ?: 0,
+                lyricNext = lyric?.next.orEmpty(),
+                lyricsLoading = trackLyrics?.loading ?: true,
             )
         }
+
+        private suspend fun lyricsFor(track: Track): Lyrics? =
+            if (track.providerId == LOCAL_PROVIDER) {
+                localLyrics.lyricsFor(track)
+            } else {
+                (onlineLyrics.lyricsFor(track) as? OnlineLyricsResult.Found)?.lyrics
+            }
+
+        private val power by lazy { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
 
         private fun registerWallpaperListener() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
@@ -240,7 +312,7 @@ class WidgetUpdateCoordinator
 
             ids.forEach { id ->
                 val options = manager.getAppWidgetOptions(id)
-                val views = CliBeatsWidgetRenderer.buildResponsive(context, snapshot, assets, options)
+                val views = CliBeatsWidgetRenderer.buildResponsive(context, snapshot, assets, options, id)
                 manager.updateAppWidget(id, views)
             }
         }

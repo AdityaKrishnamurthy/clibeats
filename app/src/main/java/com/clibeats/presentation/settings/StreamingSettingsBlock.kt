@@ -22,14 +22,26 @@ import com.clibeats.domain.model.StreamQualityChoice
 import com.clibeats.presentation.theme.LocalAccentColor
 
 /** Settings → Streaming quality: Wi-Fi (High by default) and mobile data, each High (default), Auto or Low. */
+@Suppress("LongParameterList")
 @Composable
 internal fun StreamingSettingsBlock(
     wifi: StreamQualityChoice,
     mobile: StreamQualityChoice,
     onWifiChange: (StreamQualityChoice) -> Unit,
     onMobileChange: (StreamQualityChoice) -> Unit,
+    automix: Boolean = false,
+    onAutomixChange: (Boolean) -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        SettingsPanel(label = "Transitions") {
+            SettingsSwitchRow(
+                icon = null,
+                title = "Automix",
+                summary = "Songs fade into each other, and quiet endings are skipped. Not on repeat-one.",
+                checked = automix,
+                onCheckedChange = onAutomixChange,
+            )
+        }
         SettingsPanel(label = "Wi-Fi") {
             QualityChoices(selected = wifi, default = StreamQualityChoice.HIGH, onSelect = onWifiChange)
         }

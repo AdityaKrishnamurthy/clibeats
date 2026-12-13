@@ -75,6 +75,7 @@
                 android:contentDescription="@string/widget_output_desc"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_widget_output_speaker" />
+
         </LinearLayout>
 
         <!-- Artwork + title / artist / codec -->
@@ -278,6 +279,17 @@
                 android:textColor="#F2F2F2"
                 android:textSize="11sp"
                 android:typeface="monospace" />
+
+            <ImageView
+                android:id="@+id/widget_btn_lyrics"
+                android:layout_width="38dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/widget_keycap_bg"
+                android:contentDescription="@string/widget_show_lyrics"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_widget_lyrics" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

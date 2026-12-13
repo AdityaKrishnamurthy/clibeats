@@ -22,8 +22,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // CI passes -PversionName=1.2.3 -PversionCode=10203 from the git tag (major*10000 + minor*100 + patch).
-        versionCode = providers.gradleProperty("versionCode").orElse("21200").get().toInt()
-        versionName = providers.gradleProperty("versionName").orElse("2.12.0").get()
+        versionCode = providers.gradleProperty("versionCode").orElse("21300").get().toInt()
+        versionName = providers.gradleProperty("versionName").orElse("2.13.0").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -143,6 +143,7 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.datastore.preferences)
     implementation(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.session)
     implementation(libs.media3.common)
     implementation(libs.media3.datasource.okhttp)

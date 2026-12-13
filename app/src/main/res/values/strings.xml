@@ -12,5 +12,9 @@
     <string name="widget_compact_desc">Slim frosted terminal dock player</string>
     <string name="widget_large_label">CLIBeats · Large (4×3)</string>
     <string name="widget_large_desc">Full terminal player with crisp waveform and Up Next</string>
+    <string name="widget_show_lyrics">Expand lyrics</string>
+    <string name="widget_show_player">Return to player controls</string>
+    <string name="widget_loading_lyrics">Loading lyrics…</string>
+    <string name="widget_no_synced_lyrics">Synced lyrics unavailable</string>
     <string name="widget_output_desc">Audio output device</string>
 </resources>

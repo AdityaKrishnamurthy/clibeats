@@ -36,7 +36,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-private const val RECENT_SHOWN = 5
+private const val RECENT_SHOWN = 4
 private const val LOCAL_ID = "local"
 private const val YOUTUBE_ID = "youtube_music"
 

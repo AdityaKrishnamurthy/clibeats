@@ -72,7 +72,13 @@ internal object PlayerMediaBridge {
         val currentTrack = queueController.getOrNull(currentIndex)
         val format = runCatching { player.audioFormat }.getOrNull()
         val durationMs = player.duration.takeIf { it > 0 } ?: (currentTrack?.durationMs ?: 0L)
-        val bitrateKbps = formatResolver.inspectBitrate(currentTrack, format, durationMs)
+        val bitrateKbps =
+            formatResolver.inspectBitrate(
+                currentTrack,
+                format,
+                durationMs,
+                player.currentMediaItem?.localConfiguration?.uri,
+            )
 
         return PlaybackState(
             currentTrack = currentTrack,

@@ -200,6 +200,13 @@ class SettingsViewModel
             appPreferences.autoQueueRelated
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
 
+        val automix: StateFlow<Boolean> =
+            appPreferences.automix.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+        fun setAutomix(on: Boolean) {
+            viewModelScope.launch { appPreferences.setAutomix(on) }
+        }
+
         val localMusicFolders: StateFlow<List<String>> =
             appPreferences.localMusicTreeUris
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
@@ -264,8 +271,9 @@ class SettingsViewModel
                 },
                 appPreferences.widgetStyle,
                 appPreferences.widgetOpacityPercent,
-            ) { base, widgetStyle, opacity ->
-                base.copy(widgetStyle = widgetStyle, widgetOpacityPercent = opacity)
+                appPreferences.animatedCovers,
+            ) { base, widgetStyle, opacity, animatedCovers ->
+                base.copy(widgetStyle = widgetStyle, widgetOpacityPercent = opacity, animatedCovers = animatedCovers)
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000L),
@@ -359,6 +367,10 @@ class SettingsViewModel
 
         fun setWidgetOpacityPercent(opacity: Int) {
             viewModelScope.launch { appPreferences.setWidgetOpacityPercent(opacity) }
+        }
+
+        fun setAnimatedCovers(on: Boolean) {
+            viewModelScope.launch { appPreferences.setAnimatedCovers(on) }
         }
 
         val waveformColor: StateFlow<com.clibeats.domain.model.WaveformColor> =

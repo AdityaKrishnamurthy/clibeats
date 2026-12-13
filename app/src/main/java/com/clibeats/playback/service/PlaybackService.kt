@@ -72,6 +72,9 @@ class PlaybackService : MediaLibraryService() {
     /** Kept alive by the service so the effect follows the player's audio session. */
     @Inject lateinit var equalizerController: com.clibeats.playback.EqualizerController
 
+    /** Kept alive by the service so Automix follows the player while music plays. */
+    @Inject lateinit var automixController: com.clibeats.playback.AutomixController
+
     /** Whether the playing song is in Favorites; drives the heart on the notification. */
     @Volatile private var currentLiked = false
 

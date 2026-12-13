@@ -1,3 +1,27 @@
+# CLIBeats v2.13.0 — Release Notes
+
+**Android 8.0+ (API 26+)** · **Download** `CLIBeats-v2.13.0.apk` · **Verify** `SHA256SUMS.txt`
+
+Follow synced lyrics from your home screen, see animated album covers in Now Playing, and smooth out the gaps between songs with Automix.
+
+## Home-screen widgets
+
+- The 4×2 and 4×3 widgets show the current synced lyric alongside the playback controls. Tap the lyrics icon beside Favorites to see the current and next lines at a larger size. Tap it again to return to the controls.
+- When a song has syllable timing, the widget highlights lyrics as they are sung.
+
+## Now Playing
+
+- Animated artwork plays for supported online releases. Local songs can use a GIF or animated WebP with the same filename as the song, such as `Song.flac` and `Song.webp`. Rescan the music folder after adding a cover. Local cover animation requires Android 9 or later.
+- Animated covers are on by default. To use still artwork, turn them off in **Settings → Appearance → Now Playing**.
+- The YouTube Music quality pill shows the average bitrate of the stream being played when that information is available.
+
+## Playback and Home
+
+- Turn on **Automix** under **Settings → Playback & quality** to fade out near the end of one song and fade in at the start of the next. Automix can advance past a long silent ending and respects repeat-one and the end-of-track sleep timer.
+- **Recently Played** on Home shows the four most recent songs.
+
+---
+
 # CLIBeats v2.12.0 — Release Notes
 
 **Build target:** Android 8.0+ (API 26+) · **Download:** `CLIBeats-v2.12.0.apk` (verify with `SHA256SUMS.txt`)

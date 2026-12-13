@@ -79,6 +79,7 @@ class AppPreferences
             val WAVEFORM_HIDE_CONTROLS = booleanPreferencesKey("waveform_hide_controls")
             val HOME_VIEW = stringPreferencesKey("home_view")
             val AUTO_QUEUE_RELATED = booleanPreferencesKey("auto_queue_related")
+            val AUTOMIX = booleanPreferencesKey("automix")
             val AUTOPLAY_ENABLED = booleanPreferencesKey("autoplay_enabled")
             val ARTWORK_CACHE_MB = intPreferencesKey("artwork_cache_mb")
             val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
@@ -107,6 +108,7 @@ class AppPreferences
             val EQ_PREAMP_DB = floatPreferencesKey("eq_preamp_db")
             val WIDGET_STYLE = stringPreferencesKey("widget_style")
             val WIDGET_OPACITY_PERCENT = intPreferencesKey("widget_opacity_percent")
+            val ANIMATED_COVERS = booleanPreferencesKey("animated_covers")
         }
 
         /**
@@ -408,6 +410,13 @@ class AppPreferences
             dataStore.edit { it[Keys.AUTO_QUEUE_RELATED] = enabled }
         }
 
+        /** Automix: fade songs into each other and skip quiet tails between them. Off by default. */
+        val automix: Flow<Boolean> = dataStore.data.map { it[Keys.AUTOMIX] ?: false }
+
+        suspend fun setAutomix(enabled: Boolean) {
+            dataStore.edit { it[Keys.AUTOMIX] = enabled }
+        }
+
         suspend fun addLocalMusicTreeUri(uri: String) {
             dataStore.edit { it[Keys.LOCAL_MUSIC_TREE_URIS] = it[Keys.LOCAL_MUSIC_TREE_URIS].orEmpty() + uri }
         }
@@ -484,6 +493,12 @@ class AppPreferences
 
         suspend fun setWidgetOpacityPercent(opacity: Int) {
             dataStore.edit { it[Keys.WIDGET_OPACITY_PERCENT] = opacity.coerceIn(0, 100) }
+        }
+
+        val animatedCovers: Flow<Boolean> = dataStore.data.map { it[Keys.ANIMATED_COVERS] ?: true }
+
+        suspend fun setAnimatedCovers(on: Boolean) {
+            dataStore.edit { it[Keys.ANIMATED_COVERS] = on }
         }
 
         /** Settings → Equalizer: on/off, preset, per-band gains and pre-amp, restored with backups. */

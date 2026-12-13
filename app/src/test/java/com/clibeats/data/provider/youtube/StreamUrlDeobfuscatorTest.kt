@@ -46,6 +46,24 @@ class StreamUrlDeobfuscatorTest {
     }
 
     @Test
+    fun `the selected stream reports its average bitrate over its nominal bitrate`() {
+        val streamingData =
+            Json.parseToJsonElement(
+                """
+                {"adaptiveFormats":[
+                  {"itag":251,"mimeType":"audio/webm","bitrate":160000,"averageBitrate":107000,
+                   "url":"https://a.example/opus"},
+                  {"itag":140,"mimeType":"audio/mp4","bitrate":129000,"contentLength":"3125000","approxDurationMs":"200000",
+                   "url":"https://a.example/aac"}
+                ]}
+                """.trimIndent(),
+            )
+        val extracted = requireNotNull(StreamUrlDeobfuscator.extractAudioStream(streamingData, "test"))
+        assertThat(extracted.itag).isEqualTo(140)
+        assertThat(extracted.bitrate).isEqualTo(125000)
+    }
+
+    @Test
     fun `cipher-only formats fail instead of returning a bogus url`() {
         val streamingData =
             Json.parseToJsonElement(

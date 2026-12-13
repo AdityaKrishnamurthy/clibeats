@@ -78,7 +78,7 @@ object StreamUrlDeobfuscator {
         val obj = runCatching { format.jsonObject }.getOrNull() ?: return null
         val itag = obj["itag"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
         val mimeType = obj["mimeType"]?.jsonPrimitive?.contentOrNull ?: "audio/unknown"
-        val bitrate = obj["bitrate"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+        val bitrate = format.averageBitrateOrZero()
 
         val rawUrl = obj["url"]?.jsonPrimitive?.contentOrNull
         if (rawUrl.isNullOrBlank()) {
@@ -118,7 +118,16 @@ object StreamUrlDeobfuscator {
     private fun JsonElement.stringField(name: String): String =
         runCatching { jsonObject[name]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()
 
-    private fun JsonElement.bitrateOrZero(): Int = stringField("bitrate").toIntOrNull() ?: 0
+    private fun JsonElement.bitrateOrZero(): Int =
+        averageBitrateOrZero().takeIf { it > 0 }
+            ?: (stringField("bitrate").toIntOrNull() ?: 0)
+
+    private fun JsonElement.averageBitrateOrZero(): Int {
+        stringField("averageBitrate").toIntOrNull()?.takeIf { it > 0 }?.let { return it }
+        val length = stringField("contentLength").toLongOrNull()?.takeIf { it > 0 } ?: return 0
+        val duration = stringField("approxDurationMs").toLongOrNull()?.takeIf { it > 0 } ?: return 0
+        return averageAudioBitrate(length, duration)
+    }
 
     private fun extractQueryParam(
         url: String,
@@ -135,6 +144,11 @@ object StreamUrlDeobfuscator {
 
     private fun decode(str: String): String = runCatching { URLDecoder.decode(str, "UTF-8") }.getOrDefault(str)
 }
+
+internal fun averageAudioBitrate(
+    contentLength: Long,
+    durationMs: Long,
+): Int = if (contentLength > 0 && durationMs > 0) (contentLength * 8_000 / durationMs).toInt() else 0
 
 /** Medium order: streams within the cap first, then bigger ones, then unknown bitrates. */
 private fun mediumRank(bitrate: Int): Int =

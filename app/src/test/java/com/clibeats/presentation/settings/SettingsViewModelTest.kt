@@ -51,6 +51,7 @@ class SettingsViewModelTest {
         whenever(appPreferences.themePalette).thenReturn(flowOf(null))
         whenever(appPreferences.widgetStyle).thenReturn(flowOf(WidgetStyle.FROSTED_GLASS))
         whenever(appPreferences.widgetOpacityPercent).thenReturn(flowOf(45))
+        whenever(appPreferences.animatedCovers).thenReturn(flowOf(false))
         whenever(appPreferences.autoQueueRelated).thenReturn(flowOf(true))
         whenever(appPreferences.localMusicTreeUris).thenReturn(flowOf(emptyList()))
         whenever(appPreferences.artworkCacheMb).thenReturn(flowOf(512))
@@ -86,6 +87,7 @@ class SettingsViewModelTest {
             assertThat(state.highQualityStreaming).isTrue()
             assertThat(state.mirrorBackupsToDownloads).isTrue()
             assertThat(state.widgetStyle).isEqualTo(WidgetStyle.FROSTED_GLASS)
+            assertThat(state.animatedCovers).isFalse()
             assertThat(state.widgetOpacityPercent).isEqualTo(45)
         }
 

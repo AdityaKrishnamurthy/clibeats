@@ -79,10 +79,11 @@ class MediaCaches
         /** Stores a stream's bitrate with its cached audio, so it's known on cached replays too. */
         fun rememberBitrate(
             cacheKey: String,
-            kbps: Int,
+            kbps: Int?,
         ) {
             runCatching {
-                val mutations = ContentMetadataMutations().set(KEY_KBPS, kbps.toLong())
+                val mutations = ContentMetadataMutations()
+                if (kbps != null) mutations.set(KEY_KBPS, kbps.toLong()) else mutations.remove(KEY_KBPS)
                 songCache.applyContentMetadataMutations(cacheKey, mutations)
             }
         }
@@ -142,7 +143,7 @@ class MediaCaches
         companion object {
             const val BYTES_IN_MB = 1_048_576L
             private const val DEFAULT_SONG_CACHE_MB = 1024L
-            private const val KEY_KBPS = "clibeats_kbps"
+            private const val KEY_KBPS = "clibeats_avg_kbps"
             private const val BITS_PER_BYTE = 8
             private const val TRIM_SETTLE_MS = 500L
         }

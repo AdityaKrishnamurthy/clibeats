@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.clibeats.data.cache.MediaCaches
 import com.clibeats.data.local.dao.DownloadedTrackDao
+import com.clibeats.playback.AutomixFader
 import com.clibeats.playback.DeferredDataSourceFactory
 import com.clibeats.playback.LocalOrRemoteMediaSourceFactory
 import com.clibeats.playback.PcmEqualizer
@@ -61,6 +62,7 @@ object PlaybackModule {
         mediaCaches: dagger.Lazy<MediaCaches>,
         downloadedTrackDao: dagger.Lazy<DownloadedTrackDao>,
         equalizer: PcmEqualizer,
+        automix: AutomixFader,
     ): ExoPlayer {
         // Start playback after 0.3s of audio instead of Media3's 2.5s default.
         val loadControl =
@@ -105,7 +107,7 @@ object PlaybackModule {
                     enableAudioTrackPlaybackParams: Boolean,
                 ): AudioSink =
                     DefaultAudioSink.Builder(context)
-                        .setAudioProcessors(arrayOf(equalizer))
+                        .setAudioProcessors(arrayOf(equalizer, automix))
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                         .build()
             }

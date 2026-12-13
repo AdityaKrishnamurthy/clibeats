@@ -14,7 +14,7 @@ Swipe left / right anywhere outside a song row to move between tabs.
 
 | Tab | What it does |
 |---|---|
-| **Home** | Source switch (`ONLINE ▾` / `LOCAL`), Recently Played (last 5, with `[ CLEAR ]`), and trending songs for your country (from your SIM / mobile network). Trending loads once each time you open the app; `[ ↻ REFRESH ]` reloads it. Tap the tab again to switch Online ↔ Local. |
+| **Home** | Source switch (`ONLINE ▾` / `LOCAL`), Recently Played (last 4, with `[ CLEAR ]`), and trending songs for your country (from your SIM / mobile network). Trending loads once each time you open the app; `[ ↻ REFRESH ]` reloads it. Tap the tab again to switch Online ↔ Local. |
 | **Search** | Search the active source. With the box empty it lists songs you played, queued, favourited or added to a playlist from earlier searches (`[ CLEAR ]`). Tap the tab again to switch Online ↔ Local; double-tap it to jump into the search box. |
 | **Library** | Three sections: **Playlists** (♥ Favorites and Most Played pinned, then your playlists with `[ ↓ IMPORT ]` and `[ + NEW ]`, then local M3U playlists; small grid, large grid, list or details), **Online** (songs you've played) and **Local** (music on your device: Tracks / Artists / Albums). Tap the tab again to leave an open playlist, then to move through the sections. |
 | **Settings** | A list of sections, each opening its own page: the theme (colour scheme, themes, accent and **Custom** colours), Listening (high quality streaming, gestures, local music), Your data (storage & cache, downloads, backup), Updates, and About (with a copy button for the GitHub link). Back or tapping the tab again returns to the list. |

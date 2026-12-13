@@ -23,62 +23,44 @@ class TrackFormatResolver(
     private val onBitrateResolved: () -> Unit,
 ) {
     private val localBitrateKbps = ConcurrentHashMap<String, Int>()
-    private val memoizedBitrateKbps = ConcurrentHashMap<String, Int>()
 
     fun inspectBitrate(
         track: Track?,
         format: Format?,
         durationMs: Long,
+        mediaUri: Uri?,
     ): Int? {
-        val formatBitrate =
-            format?.let { f ->
-                listOf(f.averageBitrate, f.bitrate, f.peakBitrate).firstOrNull { it > 0 }?.div(BITS_PER_KBIT)
-            }
-        if (format != null && formatBitrate == null && track != null) {
-            estimateLocalBitrate(track, durationMs)
-        }
-        if (formatBitrate == null && track != null && !memoizedBitrateKbps.containsKey(track.id)) {
-            resolveTrackBitrate(track, durationMs)
-        }
-        return formatBitrate
-            ?: track?.let { t ->
-                localBitrateKbps[t.id]?.takeIf { it > 0 } ?: memoizedBitrateKbps[t.id]
-            }
-    }
-
-    fun resolveTrackBitrate(
-        track: Track,
-        durationMs: Long,
-    ) {
-        if (memoizedBitrateKbps.containsKey(track.id)) return
-        val resolvedDuration = durationMs.takeIf { it > 0 } ?: track.durationMs
-        scope.launch(Dispatchers.IO) {
-            val bitrate = streamResolver.knownBitrateKbps(track, resolvedDuration)
-            if (bitrate != null && bitrate > 0) {
-                memoizedBitrateKbps[track.id] = bitrate
-                withContext(Dispatchers.Main) { onBitrateResolved() }
-            }
+        if (track == null || format == null) return null
+        val fileUri = mediaUri?.takeIf { it.scheme == "file" || it.scheme == "content" }
+        val isYouTubeStream = track.providerId == "youtube_music" && fileUri == null
+        return if (isYouTubeStream) {
+            streamResolver.knownBitrateKbps(track, durationMs)
+                ?: format.averageBitrate.takeIf { it > 0 }?.div(BITS_PER_KBIT)
+        } else {
+            val formatBitrate =
+                listOf(format.averageBitrate, format.bitrate).firstOrNull { it > 0 }?.div(BITS_PER_KBIT)
+            if (formatBitrate == null && fileUri != null) estimateLocalBitrate(fileUri, durationMs)
+            formatBitrate ?: fileUri?.let { localBitrateKbps[it.toString()]?.takeIf { kbps -> kbps > 0 } }
         }
     }
 
     private fun estimateLocalBitrate(
-        track: Track,
+        uri: Uri,
         durationMs: Long,
     ) {
-        val uri = track.streamUrl?.takeIf { track.providerId == LOCAL_PROVIDER_ID } ?: return
-        if (durationMs <= 0 || localBitrateKbps.containsKey(track.id)) return
-        localBitrateKbps[track.id] = 0
+        val key = uri.toString()
+        if (durationMs <= 0 || localBitrateKbps.putIfAbsent(key, 0) != null) return
         scope.launch {
             val bytes =
                 withContext(Dispatchers.IO) {
                     runCatching {
                         context.contentResolver
-                            .openAssetFileDescriptor(Uri.parse(uri), "r")
+                            .openAssetFileDescriptor(uri, "r")
                             ?.use { it.length }
                     }.getOrNull()
                 } ?: return@launch
             if (bytes > 0) {
-                localBitrateKbps[track.id] = (bytes * BITS_PER_BYTE / durationMs).toInt()
+                localBitrateKbps[key] = (bytes * BITS_PER_BYTE / durationMs).toInt()
                 withContext(Dispatchers.Main) { onBitrateResolved() }
             }
         }
@@ -91,7 +73,6 @@ class TrackFormatResolver(
         private const val BIT_DEPTH_32 = 32
         private const val BITS_PER_BYTE = 8L
         private const val BITS_PER_KBIT = 1000
-        private const val LOCAL_PROVIDER_ID = "local"
 
         fun codecLabel(mime: String): String =
             when (mime) {

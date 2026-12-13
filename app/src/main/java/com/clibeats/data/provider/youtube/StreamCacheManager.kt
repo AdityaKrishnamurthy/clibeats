@@ -17,9 +17,6 @@ class StreamCacheManager
     constructor() {
         private val cache = ConcurrentHashMap<String, ExtractedStreamInfo>()
 
-        /** Song → the key it was last stored under (what's playing now, for the quality pill). */
-        private val latest = ConcurrentHashMap<String, String>()
-
         private fun baseKey(
             providerId: String,
             videoId: String,
@@ -37,11 +34,14 @@ class StreamCacheManager
             variant: String = "",
         ): ExtractedStreamInfo? = fresh(cacheKey(providerId, videoId, variant))
 
-        /** The entry stored last for this song, whatever its quality. */
-        fun latest(
+        fun findByUrl(
             providerId: String,
             videoId: String,
-        ): ExtractedStreamInfo? = latest[baseKey(providerId, videoId)]?.let(::fresh)
+            url: String,
+        ): ExtractedStreamInfo? =
+            sequenceOf("", "medium", "low")
+                .mapNotNull { get(providerId, videoId, it) }
+                .firstOrNull { it.url == url }
 
         private fun fresh(key: String): ExtractedStreamInfo? {
             val info = cache[key] ?: return null
@@ -59,9 +59,7 @@ class StreamCacheManager
             info: ExtractedStreamInfo,
             variant: String = "",
         ) {
-            val key = cacheKey(providerId, videoId, variant)
-            cache[key] = info
-            latest[baseKey(providerId, videoId)] = key
+            cache[cacheKey(providerId, videoId, variant)] = info
         }
 
         fun invalidate(
@@ -70,11 +68,9 @@ class StreamCacheManager
         ) {
             val base = baseKey(providerId, videoId)
             cache.keys.removeAll { it == base || it.startsWith("$base#") }
-            latest.remove(base)
         }
 
         fun clear() {
             cache.clear()
-            latest.clear()
         }
     }

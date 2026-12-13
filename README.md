@@ -46,6 +46,8 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
 - **Shuffle reorders the queue itself:** the playing song moves to the top and the rest is mixed, so the Queue screen,
   next and previous all follow what you see; turning it off restores the original order. A list started while shuffle
   is on plays shuffled.
+- **Automix** (optional, Settings → Playback & quality): the end of a song fades into the next one, and songs
+  that end in a long quiet tail move on as the tail starts. Off on repeat-one and with "pause at end of song".
 - **Sleep timer** — 15 / 30 / 45 / 60 min or end of track (also with repeat-one).
 - **Auto-queue related songs** (optional, off by default) — tapping a song queues the rest of that list after it.
 - **Previous** restarts the song when it's more than 3 s in; press again for the song that played before — local or
@@ -96,7 +98,7 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
 - **Sort** a playlist's songs by title or artist, A–Z or Z–A; **Find** searches inside a playlist.
 - **Hold a song to select several**, then play next, queue, download, add to a playlist, favourite or remove them.
 - **Favourites:** heart in Now Playing, or swipe left on any song.
-- **Recently Played** on Home (last 5), with its own `[ CLEAR ]` that doesn't touch the Library.
+- **Recently Played** on Home (last 4), with its own `[ CLEAR ]` that doesn't touch the Library.
 - **Recent searches:** with the search box empty, Search lists the songs you played, queued, favourited or added to
   a playlist from earlier searches.
 - **Reorder** the queue, ♥ Favorites and your own playlists: drag a song's ≡ handle, or hold its cover and drag.
@@ -168,6 +170,11 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
   Android 9+ uses `DynamicsProcessing`, Android 8 the platform `Equalizer`; **SYSTEM EQ** opens the phone's effects
   panel.
 - **Home-screen widgets:** native `4×2` frosted card (blurred backdrop, artwork, waveform bar & timestamps), `4×1` compact bar, `2×2` square, and `--idle` view, with `[ FROSTED ]` / `[ SOLID TUI ]` style switching in Settings → Appearance.
+- **Animated covers** appear in Now Playing for supported online tracks and local songs. For a local song, put
+  a GIF or animated WebP beside it with the same name (`Song.flac` + `Song.webp`) and rescan (Android 9+).
+  To use still covers, turn off **Animated covers** in Settings → Appearance → Now Playing.
+- **Widget lyrics** show the current line alongside playback controls on the 4×2 and 4×3 cards. Tap the lyrics
+  icon beside Favorites to see the current and next lines at a larger size. Tap the icon again to return.
 - **Fonts** (Settings → Appearance): lyrics font and size (70%–160%) and the Now Playing title/artist font and size
   (Space Grotesk by default) — Poppins, JetBrains Mono, the phone's font, any installed font, or an imported `.ttf` / `.otf`.
 - **Storage & cache** shows the same total as Android's App info, what can be cleared (caches, local covers, lyrics,

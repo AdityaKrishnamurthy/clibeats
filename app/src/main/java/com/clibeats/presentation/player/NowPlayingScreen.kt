@@ -242,6 +242,8 @@ fun NowPlayingScreen(
     // The finger moves this value directly; the snap animation runs only after letting go, so the two never
     // fight (which used to leave it stuck halfway).
     val lyricsState by viewModel.lyrics.collectAsStateWithLifecycle()
+    val animatedCover by viewModel.animatedCover.collectAsStateWithLifecycle()
+    val onlineAnimatedCover by viewModel.onlineAnimatedCover.collectAsStateWithLifecycle()
     val showTranslation by viewModel.showTranslation.collectAsStateWithLifecycle()
     val showPronunciation by viewModel.showPronunciation.collectAsStateWithLifecycle()
     val extrasLoading by viewModel.extrasLoading.collectAsStateWithLifecycle()
@@ -510,8 +512,25 @@ fun NowPlayingScreen(
                                 swipeEnabled = gestureSettings.playerSwipeToSkip && !showLyrics,
                                 onSelectQueueIndex = viewModel::onSelectQueueIndex,
                                 reverseSwipe = gestureSettings.reversePlayerSwipe,
-                            ) { pageTrack, _ ->
+                            ) { pageTrack, isActive ->
                                 ArtworkPage(track = pageTrack)
+                                if (isActive) {
+                                    val animatedUri = animatedCover?.takeIf { it.first == pageTrack.id }?.second
+                                    val motionUrl = onlineAnimatedCover?.takeIf { it.first == pageTrack.id }?.second
+                                    if (animatedUri != null && canPlayAnimatedArtwork) {
+                                        AnimatedArtwork(
+                                            uri = animatedUri,
+                                            playing = state.isPlaying && lyricsProgress < 1f,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else if (motionUrl != null && lyricsProgress < 1f) {
+                                        OnlineAnimatedArtwork(
+                                            url = motionUrl,
+                                            playing = state.isPlaying,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

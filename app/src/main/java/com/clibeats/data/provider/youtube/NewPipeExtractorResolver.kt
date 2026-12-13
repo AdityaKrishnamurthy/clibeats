@@ -22,6 +22,7 @@ import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
+import org.schabi.newpipe.extractor.stream.AudioStream
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -95,18 +96,7 @@ class NewPipeExtractorResolver
                         return@withContext null
                     }
 
-                    val candidatePool = audioStreams
-                    // High: highest bitrate. Low: lowest *known* bitrate (unknown is reported as <= 0). Medium: the
-                    // best one up to MEDIUM_MAX_BPS (averageBitrate is in kbps), else the lowest.
-                    val known = candidatePool.filter { it.averageBitrate > 0 }.ifEmpty { candidatePool }
-                    val selectedStream =
-                        when (tier) {
-                            StreamTier.HIGH -> known.maxByOrNull { it.averageBitrate }
-                            StreamTier.LOW -> known.minByOrNull { it.averageBitrate }
-                            StreamTier.MEDIUM ->
-                                known.filter { it.averageBitrate in 1..MEDIUM_MAX_BPS / 1000 }.maxByOrNull { it.averageBitrate }
-                                    ?: known.minByOrNull { it.averageBitrate }
-                        } ?: candidatePool.first()
+                    val selectedStream = selectAudioStream(audioStreams, tier)
                     val streamUrl = selectedStream.content
                     if (streamUrl.isBlank()) {
                         DiagnosticLogger.logPlayerResponse(traceId, "NEWPIPE_EXTRACTOR", "EMPTY_STREAM_URL")
@@ -124,7 +114,7 @@ class NewPipeExtractorResolver
                     ExtractedStreamInfo(
                         url = streamUrl,
                         mimeType = mimeType,
-                        bitrate = selectedStream.averageBitrate * 1000,
+                        bitrate = streamAverageBitrate(selectedStream),
                         itag = selectedStream.itag,
                         host = uriHost,
                         expiresAtMs = expiresAtMs,
@@ -134,6 +124,27 @@ class NewPipeExtractorResolver
                     null
                 }
             }
+
+        private fun streamAverageBitrate(stream: AudioStream): Int =
+            stream.itagItem?.let { averageAudioBitrate(it.contentLength, it.approxDurationMs) } ?: 0
+
+        private fun selectAudioStream(
+            streams: List<AudioStream>,
+            tier: StreamTier,
+        ): AudioStream {
+            // A nominal bitrate helps rank streams whose average could not be measured.
+            fun rank(stream: AudioStream): Int {
+                val average = streamAverageBitrate(stream)
+                return average.takeIf { it > 0 } ?: stream.averageBitrate * 1000
+            }
+            val known = streams.filter { rank(it) > 0 }.ifEmpty { streams }
+            return when (tier) {
+                StreamTier.HIGH -> known.maxByOrNull(::rank)
+                StreamTier.LOW -> known.minByOrNull(::rank)
+                StreamTier.MEDIUM ->
+                    known.filter { rank(it) in 1..MEDIUM_MAX_BPS }.maxByOrNull(::rank) ?: known.minByOrNull(::rank)
+            } ?: streams.first()
+        }
 
         private fun parseExpiryFromUrl(url: String): Long {
             val now = System.currentTimeMillis()
