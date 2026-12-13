@@ -2,6 +2,7 @@ package com.clibeats.presentation.settings
 
 import androidx.compose.runtime.Composable
 
+@Suppress("FunctionNaming", "ktlint:standard:function-naming")
 @Composable
 internal fun AnimatedCoverSettings(
     enabled: Boolean,

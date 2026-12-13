@@ -133,7 +133,8 @@ class NewPipeExtractorResolver
             tier: StreamTier,
         ): AudioStream {
             // A nominal bitrate helps rank streams whose average could not be measured.
-            fun rank(stream: AudioStream) = streamAverageBitrate(stream).takeIf { it > 0 } ?: stream.averageBitrate * 1000
+            fun rank(stream: AudioStream): Int =
+                streamAverageBitrate(stream).takeIf { it > 0 } ?: stream.averageBitrate * 1000
             val known = streams.filter { rank(it) > 0 }.ifEmpty { streams }
             return when (tier) {
                 StreamTier.HIGH -> known.maxByOrNull(::rank)
