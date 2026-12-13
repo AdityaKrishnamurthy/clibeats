@@ -4,6 +4,7 @@ package com.clibeats.presentation.player
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.clibeats.data.artwork.OnlineMotionArtwork
 import com.clibeats.data.download.DownloadStatus
 import com.clibeats.data.download.TrackDownloadManager
 import com.clibeats.data.lyrics.LocalLyricsRepository
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -106,6 +108,7 @@ class PlayerViewModel
         lyricsPrefetcher: com.clibeats.data.lyrics.LyricsPrefetcher? = null,
         /** Animated covers found next to local songs; null in tests. */
         animatedArtwork: com.clibeats.data.scan.AnimatedArtworkIndex? = null,
+        onlineMotionArtwork: OnlineMotionArtwork? = null,
     ) : ViewModel() {
         init {
             lyricsPrefetcher?.start()
@@ -113,12 +116,32 @@ class PlayerViewModel
 
         val playbackState: StateFlow<PlaybackState> = playbackRepository.playbackState
 
-        /** The playing song's animated cover (a content URI), or null when it has none. */
-        val animatedCover: StateFlow<String?> =
-            combine(playbackState, animatedArtwork?.covers ?: flowOf(emptyMap())) { state, covers ->
-                state.currentTrack?.id?.let(covers::get)
+        private val animatedCoversEnabled = appPreferences?.animatedCovers ?: flowOf(true)
+
+        /** The playing song's local cover animation URI and track ID. */
+        val animatedCover: StateFlow<Pair<String, String>?> =
+            combine(
+                playbackState,
+                animatedArtwork?.covers ?: flowOf(emptyMap()),
+                animatedCoversEnabled,
+            ) { state, covers, enabled ->
+                val id = state.currentTrack?.id?.takeIf { enabled }
+                id?.let { covers[it]?.let { uri -> it to uri } }
             }.distinctUntilChanged()
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
+
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        val onlineAnimatedCover: StateFlow<Pair<String, String>?> =
+            combine(playbackState, animatedCoversEnabled) { state, enabled ->
+                state.currentTrack?.takeIf { enabled && it.providerId == "youtube_music" }
+            }
+                .distinctUntilChanged { previous, next -> previous?.id == next?.id }
+                .flatMapLatest { track ->
+                    flow {
+                        emit(null)
+                        if (track != null) onlineMotionArtwork?.find(track)?.let { emit(track.id to it) }
+                    }
+                }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
 
         /** Player output volume, 0..1; shown on Now Playing next to the equalizer shortcut. */
         val volume: StateFlow<Float> = playbackRepository.volume

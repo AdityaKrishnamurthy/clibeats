@@ -64,6 +64,7 @@ internal fun ThemeSettingsBlock(
     onCustomAccentChange: (Color) -> Unit,
     onWidgetStyleChange: (WidgetStyle) -> Unit,
     onWidgetOpacityChange: (Int) -> Unit,
+    onAnimatedCoversChange: (Boolean) -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
     val shownDark = uiState.themeMode.resolve(systemDark) != CliBeatsThemeMode.LIGHT
@@ -94,6 +95,7 @@ internal fun ThemeSettingsBlock(
                 }
             }
         }
+        AnimatedCoverSettings(uiState.animatedCovers, onAnimatedCoversChange)
         SettingsPanel(label = "Widgets") {
             WidgetAppearanceSettings(
                 selected = uiState.widgetStyle,

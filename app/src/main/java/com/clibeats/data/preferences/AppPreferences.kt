@@ -106,6 +106,7 @@ class AppPreferences
             val EQ_PREAMP_DB = floatPreferencesKey("eq_preamp_db")
             val WIDGET_STYLE = stringPreferencesKey("widget_style")
             val WIDGET_OPACITY_PERCENT = intPreferencesKey("widget_opacity_percent")
+            val ANIMATED_COVERS = booleanPreferencesKey("animated_covers")
         }
 
         /**
@@ -490,6 +491,12 @@ class AppPreferences
 
         suspend fun setWidgetOpacityPercent(opacity: Int) {
             dataStore.edit { it[Keys.WIDGET_OPACITY_PERCENT] = opacity.coerceIn(0, 100) }
+        }
+
+        val animatedCovers: Flow<Boolean> = dataStore.data.map { it[Keys.ANIMATED_COVERS] ?: true }
+
+        suspend fun setAnimatedCovers(on: Boolean) {
+            dataStore.edit { it[Keys.ANIMATED_COVERS] = on }
         }
 
         /** Settings → Equalizer: on/off, preset, per-band gains and pre-amp, restored with backups. */

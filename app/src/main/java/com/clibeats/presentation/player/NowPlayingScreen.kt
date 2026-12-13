@@ -241,6 +241,7 @@ fun NowPlayingScreen(
     // fight (which used to leave it stuck halfway).
     val lyricsState by viewModel.lyrics.collectAsStateWithLifecycle()
     val animatedCover by viewModel.animatedCover.collectAsStateWithLifecycle()
+    val onlineAnimatedCover by viewModel.onlineAnimatedCover.collectAsStateWithLifecycle()
     val showTranslation by viewModel.showTranslation.collectAsStateWithLifecycle()
     val showPronunciation by viewModel.showPronunciation.collectAsStateWithLifecycle()
     val extrasLoading by viewModel.extrasLoading.collectAsStateWithLifecycle()
@@ -527,11 +528,18 @@ fun NowPlayingScreen(
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
-                            val animatedUri = animatedCover
+                            val animatedUri = animatedCover?.takeIf { it.first == track?.id }?.second
+                            val motionUrl = onlineAnimatedCover?.takeIf { it.first == track?.id }?.second
                             if (animatedUri != null && canPlayAnimatedArtwork) {
                                 AnimatedArtwork(
                                     uri = animatedUri,
                                     playing = state.isPlaying && lyricsProgress < 1f,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else if (motionUrl != null && lyricsProgress < 1f) {
+                                OnlineAnimatedArtwork(
+                                    url = motionUrl,
+                                    playing = state.isPlaying,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
