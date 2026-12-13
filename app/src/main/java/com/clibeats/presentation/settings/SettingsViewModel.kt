@@ -271,9 +271,8 @@ class SettingsViewModel
                 },
                 appPreferences.widgetStyle,
                 appPreferences.widgetOpacityPercent,
-                appPreferences.widgetLyrics,
-            ) { base, widgetStyle, opacity, widgetLyrics ->
-                base.copy(widgetStyle = widgetStyle, widgetOpacityPercent = opacity, widgetLyrics = widgetLyrics)
+            ) { base, widgetStyle, opacity ->
+                base.copy(widgetStyle = widgetStyle, widgetOpacityPercent = opacity)
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000L),
@@ -367,10 +366,6 @@ class SettingsViewModel
 
         fun setWidgetOpacityPercent(opacity: Int) {
             viewModelScope.launch { appPreferences.setWidgetOpacityPercent(opacity) }
-        }
-
-        fun setWidgetLyrics(on: Boolean) {
-            viewModelScope.launch { appPreferences.setWidgetLyrics(on) }
         }
 
         val waveformColor: StateFlow<com.clibeats.domain.model.WaveformColor> =

@@ -48,6 +48,7 @@ data class WidgetStateSnapshot(
     val lyricLine: String = "",
     val lyricSungChars: Int = 0,
     val lyricNext: String = "",
+    val lyricsLoading: Boolean = true,
 ) {
     val hasLyric: Boolean
         get() = lyricLine.isNotBlank()
@@ -99,6 +100,7 @@ data class WidgetRenderKey(
     val lyricLine: String,
     val lyricSungChars: Int,
     val lyricNext: String,
+    val lyricsLoading: Boolean,
 )
 
 /** Subset key governing static visual assets (backdrop blur + artwork frame). */
@@ -136,6 +138,7 @@ fun WidgetStateSnapshot.toRenderKey(): WidgetRenderKey =
         lyricLine = lyricLine,
         lyricSungChars = lyricSungChars,
         lyricNext = lyricNext,
+        lyricsLoading = lyricsLoading,
     )
 
 fun WidgetStateSnapshot.toVisualAssetKey(effectiveAccentArgb: Int): WidgetVisualAssetKey =

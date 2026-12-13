@@ -48,36 +48,6 @@
         android:paddingHorizontal="14dp"
         android:paddingVertical="8dp">
 
-        <!-- Header strip: > now_playing   [ SPEAKER ] -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/widget_prompt"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="> now_playing"
-                android:textColor="#A8A8A8"
-                android:textSize="10sp"
-                android:typeface="monospace" />
-
-            <ImageView
-                android:id="@+id/widget_output_icon"
-                android:layout_width="16dp"
-                android:layout_height="16dp"
-                android:layout_marginStart="6dp"
-                android:contentDescription="@string/widget_output_desc"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_widget_output_speaker" />
-        </LinearLayout>
-
         <!-- Center content: Framed Art + Track Metadata -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -126,20 +96,23 @@
                     android:textSize="11sp"
                     android:typeface="monospace" />
 
-                <TextView
-                    android:id="@+id/widget_meta"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:ellipsize="end"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="[AAC · 256k]"
-                    android:textColor="#1DB954"
-                    android:textSize="10sp"
-                    android:typeface="monospace" />
             </LinearLayout>
+
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/widget_lyric_preview"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="4dp"
+            android:ellipsize="end"
+            android:gravity="start"
+            android:includeFontPadding="true"
+            android:maxLines="1"
+            android:textColor="#F2F2F2"
+            android:textSize="14sp"
+            android:visibility="gone" />
 
         <!-- Waveform playback duration bar: elapsed | waveform | total -->
         <LinearLayout
@@ -260,6 +233,17 @@
                 android:textColor="#F2F2F2"
                 android:textSize="11sp"
                 android:typeface="monospace" />
+
+            <ImageView
+                android:id="@+id/widget_btn_lyrics"
+                android:layout_width="38dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/widget_keycap_bg"
+                android:contentDescription="@string/widget_show_lyrics"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_widget_lyrics" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

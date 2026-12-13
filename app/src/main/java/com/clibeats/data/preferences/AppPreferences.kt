@@ -106,7 +106,6 @@ class AppPreferences
             val EQ_PREAMP_DB = floatPreferencesKey("eq_preamp_db")
             val WIDGET_STYLE = stringPreferencesKey("widget_style")
             val WIDGET_OPACITY_PERCENT = intPreferencesKey("widget_opacity_percent")
-            val WIDGET_LYRICS = booleanPreferencesKey("widget_lyrics")
         }
 
         /**
@@ -491,13 +490,6 @@ class AppPreferences
 
         suspend fun setWidgetOpacityPercent(opacity: Int) {
             dataStore.edit { it[Keys.WIDGET_OPACITY_PERCENT] = opacity.coerceIn(0, 100) }
-        }
-
-        /** Home widget: show the line being sung (and the next one) under the song. Off by default. */
-        val widgetLyrics: Flow<Boolean> = dataStore.data.map { it[Keys.WIDGET_LYRICS] ?: false }
-
-        suspend fun setWidgetLyrics(on: Boolean) {
-            dataStore.edit { it[Keys.WIDGET_LYRICS] = on }
         }
 
         /** Settings → Equalizer: on/off, preset, per-band gains and pre-amp, restored with backups. */

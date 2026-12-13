@@ -28,11 +28,23 @@ open class CliBeatsWidgetProvider : AppWidgetProvider() {
         context: Context,
         intent: Intent,
     ) {
-        if (intent.action != ACTION_SEEK) {
-            super.onReceive(context, intent)
-        } else {
-            seek(context, intent)
+        when (intent.action) {
+            ACTION_SEEK -> seek(context, intent)
+            ACTION_TOGGLE_LYRICS -> toggleLyrics(context, intent)
+            else -> super.onReceive(context, intent)
         }
+    }
+
+    private fun toggleLyrics(
+        context: Context,
+        intent: Intent,
+    ) {
+        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        val manager = AppWidgetManager.getInstance(context)
+        if (manager.getAppWidgetInfo(id)?.provider != intent.component) return
+        val focused = manager.getAppWidgetOptions(id).getBoolean(OPTION_LYRICS_FOCUSED)
+        manager.updateAppWidgetOptions(id, Bundle().apply { putBoolean(OPTION_LYRICS_FOCUSED, !focused) })
+        widgetEntryPoint(context).widgetUpdateCoordinator().requestImmediateRefresh()
     }
 
     private fun seek(
@@ -67,7 +79,7 @@ open class CliBeatsWidgetProvider : AppWidgetProvider() {
         val fallbackAssets = WidgetBackdropRenderer.render(artwork = null, snapshot = cached)
         appWidgetIds.forEach { id ->
             val options = appWidgetManager.getAppWidgetOptions(id)
-            val views = CliBeatsWidgetRenderer.buildResponsive(context, cached, fallbackAssets, options)
+            val views = CliBeatsWidgetRenderer.buildResponsive(context, cached, fallbackAssets, options, id)
             appWidgetManager.updateAppWidget(id, views)
         }
 
@@ -85,11 +97,21 @@ open class CliBeatsWidgetProvider : AppWidgetProvider() {
         onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 
+    override fun onDeleted(
+        context: Context,
+        appWidgetIds: IntArray,
+    ) {
+        super.onDeleted(context, appWidgetIds)
+        widgetEntryPoint(context).widgetUpdateCoordinator().requestImmediateRefresh()
+    }
+
     private fun widgetEntryPoint(context: Context): WidgetEntryPoint =
         EntryPointAccessors.fromApplication(context.applicationContext, WidgetEntryPoint::class.java)
 
     companion object {
         internal const val ACTION_SEEK = "com.clibeats.action.WIDGET_SEEK"
+        internal const val ACTION_TOGGLE_LYRICS = "com.clibeats.action.WIDGET_TOGGLE_LYRICS"
+        internal const val OPTION_LYRICS_FOCUSED = "com.clibeats.widget.lyrics_focused"
         private const val SEEK_RESTORE_TIMEOUT_MS = 5_000L
     }
 }

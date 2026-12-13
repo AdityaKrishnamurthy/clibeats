@@ -69,6 +69,12 @@ private data class WidgetChrome(
     val wallpaper: WallpaperPalette,
 )
 
+private data class WidgetTrackLyrics(
+    val trackId: String,
+    val loading: Boolean,
+    val lyrics: Lyrics? = null,
+)
+
 /**
  * Observes playback state, favorites, audio route, and theme preferences to push debounced,
  * cached [WidgetVisualAssets] to any placed home-screen widgets without wasting battery.
@@ -89,6 +95,7 @@ class WidgetUpdateCoordinator
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val started = AtomicBoolean(false)
         private val manualRefresh = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        private val hasLyricsWidget = MutableStateFlow(false)
 
         private var cachedArtworkUrl: String? = null
         private var cachedArtworkBitmap: Bitmap? = null
@@ -121,6 +128,7 @@ class WidgetUpdateCoordinator
 
             scope.launch {
                 wallpaperPalette.value = readWallpaperPalette()
+                refreshLyricsWidgetState()
                 val likedIdsFlow = libraryRepository.getLikedSongs().map { list -> list.mapTo(HashSet()) { it.id } }
                 val chromeFlow =
                     combine(
@@ -132,10 +140,9 @@ class WidgetUpdateCoordinator
                         ::WidgetChrome,
                     )
 
-                // The playing song's timed lyrics, read only while lyrics on the widget are switched on.
                 val lyricsFlow =
                     combine(
-                        appPreferences.widgetLyrics,
+                        hasLyricsWidget,
                         playbackRepository.playbackState
                             .map { it.currentTrack }
                             .distinctUntilChanged { a, b -> a?.id == b?.id },
@@ -143,11 +150,12 @@ class WidgetUpdateCoordinator
                         .distinctUntilChanged { a, b -> a?.id == b?.id }
                         .flatMapLatest { track ->
                             if (track == null) {
-                                flowOf<Lyrics?>(null)
+                                flowOf<WidgetTrackLyrics?>(null)
                             } else {
-                                flow<Lyrics?> {
-                                    emit(null)
-                                    emit(runCatching { lyricsFor(track) }.getOrNull())
+                                flow {
+                                    emit(WidgetTrackLyrics(track.id, loading = true))
+                                    val lyrics = runCatching { lyricsFor(track) }.getOrNull()
+                                    emit(WidgetTrackLyrics(track.id, loading = false, lyrics = lyrics))
                                 }
                             }
                         }
@@ -178,7 +186,21 @@ class WidgetUpdateCoordinator
         }
 
         fun requestImmediateRefresh() {
-            manualRefresh.tryEmit(Unit)
+            start()
+            scope.launch {
+                refreshLyricsWidgetState()
+                manualRefresh.emit(Unit)
+            }
+        }
+
+        private fun refreshLyricsWidgetState() {
+            val manager = AppWidgetManager.getInstance(context)
+            hasLyricsWidget.value =
+                CliBeatsWidgetComponents.all(context).any { component ->
+                    manager.getAppWidgetIds(component).any { id ->
+                        CliBeatsWidgetRenderer.showsLyrics(context, manager.getAppWidgetOptions(id))
+                    }
+                }
         }
 
         private fun buildSnapshot(
@@ -187,11 +209,12 @@ class WidgetUpdateCoordinator
             output: AudioOutput,
             chrome: WidgetChrome,
             queue: List<Track>,
-            lyrics: Lyrics?,
+            lyrics: WidgetTrackLyrics?,
         ): WidgetStateSnapshot {
-            // With the screen off nobody reads the widget: don't redraw it for every sung word.
-            val lyric = if (power.isInteractive) widgetLyricAt(lyrics, playback.positionMs) else null
             val track = playback.currentTrack
+            val trackLyrics = lyrics?.takeIf { it.trackId == track?.id }
+            // With the screen off nobody reads the widget: don't redraw it for every sung word.
+            val lyric = if (power.isInteractive) widgetLyricAt(trackLyrics?.lyrics, playback.positionMs) else null
             val upNext =
                 playback.currentIndex
                     .takeIf { it >= 0 }
@@ -225,6 +248,7 @@ class WidgetUpdateCoordinator
                 lyricLine = lyric?.current.orEmpty(),
                 lyricSungChars = lyric?.sungChars ?: 0,
                 lyricNext = lyric?.next.orEmpty(),
+                lyricsLoading = trackLyrics?.loading ?: true,
             )
         }
 
@@ -288,7 +312,7 @@ class WidgetUpdateCoordinator
 
             ids.forEach { id ->
                 val options = manager.getAppWidgetOptions(id)
-                val views = CliBeatsWidgetRenderer.buildResponsive(context, snapshot, assets, options)
+                val views = CliBeatsWidgetRenderer.buildResponsive(context, snapshot, assets, options, id)
                 manager.updateAppWidget(id, views)
             }
         }
