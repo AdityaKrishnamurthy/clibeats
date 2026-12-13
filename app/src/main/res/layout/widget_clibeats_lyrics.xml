@@ -114,11 +114,14 @@
                 android:id="@+id/widget_lyric_current"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:autoSizeMaxTextSize="14sp"
+                android:autoSizeMinTextSize="12sp"
+                android:autoSizeStepGranularity="1sp"
+                android:autoSizeTextType="uniform"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:textColor="#F2F2F2"
-                android:textSize="14sp"
                 android:textStyle="bold"
                 android:typeface="monospace" />
 
@@ -126,11 +129,14 @@
                 android:id="@+id/widget_lyric_next"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:autoSizeMaxTextSize="12sp"
+                android:autoSizeMinTextSize="10sp"
+                android:autoSizeStepGranularity="1sp"
+                android:autoSizeTextType="uniform"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:textColor="#A8A8A8"
-                android:textSize="12sp"
                 android:typeface="monospace" />
         </LinearLayout>
 
