@@ -118,6 +118,14 @@ and are never removed by the caches: each keeps its own cover and lyrics for off
 Playback continues in the background with notification and lock-screen controls. After the app is closed,
 the media card in Quick Settings resumes the last song from where you left off.
 
+Add a CLIBeats widget from your launcher's widget picker. The Medium and Large widgets let you tap the
+waveform to seek and open synced lyrics from the track header. Play, skip and favorite controls stay
+available while lyrics are open.
+
+Settings → **Appearance** includes widget style and background opacity. Liquid Glass uses album art
+and the wallpaper's color palette on compatible Android 13+ devices. If the effect can't render,
+the widget uses a frosted background. Choose **Solid TUI** for a plain background.
+
 ## Updates
 
 When a new version is released, a pop-up offers **DOWNLOAD** or **LATER** (hides it for a day). The APK is
