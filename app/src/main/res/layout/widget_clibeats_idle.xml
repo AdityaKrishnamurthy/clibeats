@@ -37,7 +37,8 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="12dp"
-        android:paddingVertical="8dp">
+        android:paddingVertical="8dp"
+        android:foreground="@drawable/widget_ripple_surface">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -79,6 +80,7 @@
             android:contentDescription="@string/widget_resume"
             android:background="@drawable/widget_pill_primary"
             android:scaleType="centerInside"
-            android:src="@drawable/ic_widget_play" />
+            android:src="@drawable/ic_widget_play"
+            android:foreground="@drawable/widget_ripple_control" />
     </LinearLayout>
 </FrameLayout>

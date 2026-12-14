@@ -36,7 +36,8 @@
         android:layout_height="match_parent"
         android:orientation="vertical"
         android:paddingHorizontal="16dp"
-        android:paddingVertical="8dp">
+        android:paddingVertical="8dp"
+        android:foreground="@drawable/widget_ripple_surface">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -93,7 +94,8 @@
                 android:layout_height="32dp"
                 android:contentDescription="@string/widget_show_lyrics"
                 android:scaleType="centerInside"
-                android:src="@drawable/ic_widget_lyrics" />
+                android:src="@drawable/ic_widget_lyrics"
+                android:foreground="@drawable/widget_ripple_control" />
 
             <ImageView
                 android:id="@+id/widget_output_icon"
@@ -174,7 +176,8 @@
             android:textColor="#A8A8A8"
             android:typeface="monospace"
             android:visibility="gone"
-            android:layout_marginBottom="3dp" />
+            android:layout_marginBottom="3dp"
+            android:foreground="@drawable/widget_ripple_control" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -184,19 +187,21 @@
 
             <ImageView
                 android:id="@+id/widget_btn_like"
-                android:layout_width="34dp"
+                android:layout_width="40dp"
                 android:layout_height="36dp"
                 android:contentDescription="@string/widget_like"
                 android:scaleType="centerInside"
-                android:src="@drawable/ic_widget_heart_outline" />
+                android:src="@drawable/ic_widget_heart_outline"
+                android:foreground="@drawable/widget_ripple_control" />
 
             <ImageView
                 android:id="@+id/widget_btn_prev"
-                android:layout_width="34dp"
+                android:layout_width="40dp"
                 android:layout_height="36dp"
                 android:contentDescription="@string/widget_previous_track"
                 android:scaleType="centerInside"
-                android:src="@drawable/ic_widget_prev" />
+                android:src="@drawable/ic_widget_prev"
+                android:foreground="@drawable/widget_ripple_control" />
 
             <ImageView
                 android:id="@+id/widget_btn_play_pause"
@@ -205,15 +210,17 @@
                 android:contentDescription="@string/widget_play"
                 android:background="@drawable/widget_pill_primary"
                 android:scaleType="centerInside"
-                android:src="@drawable/ic_widget_play" />
+                android:src="@drawable/ic_widget_play"
+                android:foreground="@drawable/widget_ripple_control" />
 
             <ImageView
                 android:id="@+id/widget_btn_next"
-                android:layout_width="34dp"
+                android:layout_width="40dp"
                 android:layout_height="36dp"
                 android:contentDescription="@string/widget_next_track"
                 android:scaleType="centerInside"
-                android:src="@drawable/ic_widget_next" />
+                android:src="@drawable/ic_widget_next"
+                android:foreground="@drawable/widget_ripple_control" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

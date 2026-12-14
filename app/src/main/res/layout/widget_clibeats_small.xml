@@ -36,7 +36,8 @@
         android:layout_height="match_parent"
         android:orientation="vertical"
         android:paddingHorizontal="12dp"
-        android:paddingVertical="6dp">
+        android:paddingVertical="6dp"
+        android:foreground="@drawable/widget_ripple_surface">
 
         <ImageView
             android:id="@+id/widget_artwork"
@@ -86,7 +87,8 @@
                 android:layout_height="36dp"
                 android:contentDescription="@string/widget_like"
                 android:scaleType="centerInside"
-                android:src="@drawable/ic_widget_heart_outline" />
+                android:src="@drawable/ic_widget_heart_outline"
+                android:foreground="@drawable/widget_ripple_control" />
 
             <ImageView
                 android:id="@+id/widget_btn_play_pause"
@@ -95,7 +97,8 @@
                 android:contentDescription="@string/widget_play"
                 android:background="@drawable/widget_pill_primary"
                 android:scaleType="centerInside"
-                android:src="@drawable/ic_widget_play" />
+                android:src="@drawable/ic_widget_play"
+                android:foreground="@drawable/widget_ripple_control" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>
