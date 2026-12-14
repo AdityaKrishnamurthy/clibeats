@@ -7,7 +7,7 @@
 **A free, open-source Android music player with a terminal-inspired interface.**<br>
 Stream online or play your own lossless library — no ads, no accounts, no tracking.
 
-[![Version](https://img.shields.io/badge/version-2.12.0-1DB954)](#)
+[![Version](https://img.shields.io/badge/version-2.13.1-1DB954)](#)
 [![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FOmprakash-p06%2Fclibeats%2Fstats%2Fdownloads-badge.json)](#downloads)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.x-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
@@ -169,7 +169,7 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
   covering the range around it), presets, pre-amp and RESET. Turn it on with `[ OFF ]` → `[ ON ]` (remembered).
   Android 9+ uses `DynamicsProcessing`, Android 8 the platform `Equalizer`; **SYSTEM EQ** opens the phone's effects
   panel.
-- **Home-screen widgets:** native `4×2` frosted card (blurred backdrop, artwork, waveform bar & timestamps), `4×1` compact bar, `2×2` square, and `--idle` view, with `[ FROSTED ]` / `[ SOLID TUI ]` style switching in Settings → Appearance.
+- **Home-screen widgets:** native `4×2`, `4×3`, `4×1` compact bar, `2×2` square, and `--idle` views with artwork, crisp waveform bar, timestamps, and six styles in Settings → Appearance → Widget: **Clear glass** (default), **Coloured glass** (album-art tint with water-fill color transition), **Frosted**, **Solid TUI**, **Translucent**, and **Borderless**.
 - **Animated covers** appear in Now Playing for supported online tracks and local songs. For a local song, put
   a GIF or animated WebP beside it with the same name (`Song.flac` + `Song.webp`) and rescan (Android 9+).
   To use still covers, turn off **Animated covers** in Settings → Appearance → Now Playing.
@@ -199,6 +199,22 @@ Stream online or play your own lossless library — no ads, no accounts, no trac
 - **Mini player seek:** touch or drag the bar; a bubble shows the exact time, and it lands on that second.
 - **First-run setup** (new installs): theme → music folder → default source (Online / Local).
 - **App icon:** round logo (terminal prompt and spectrum bars) that fits round, squircle and square icon shapes, with a themed (monochrome) variant on Android 13+.
+
+### Widget styles
+
+| Clear glass (default) | Coloured glass |
+|---|---|
+| <img src="docs/screenshots/widget_clear_glass.jpg" width="380" alt="Clear glass widget"> | <img src="docs/screenshots/widget_colored_glass.jpg" width="380" alt="Coloured glass widget"> |
+
+| Frosted | Translucent |
+|---|---|
+| <img src="docs/screenshots/widget_frosted.jpg" width="380" alt="Frosted widget"> | <img src="docs/screenshots/widget_translucent.jpg" width="380" alt="Translucent widget"> |
+
+| Solid TUI | Coloured glass (adaptive palette) |
+|---|---|
+| <img src="docs/screenshots/widget_solid.jpg" width="380" alt="Solid TUI widget"> | <img src="docs/screenshots/widget_colored_glass_thriller.jpg" width="380" alt="Coloured glass widget adapting to album art"> |
+
+> **Borderless** is also available in **Settings → Appearance → Widget** for a completely transparent, card-free layout over your wallpaper.
 
 ---
 
