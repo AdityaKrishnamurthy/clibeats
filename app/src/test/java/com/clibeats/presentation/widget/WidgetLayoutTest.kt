@@ -105,7 +105,13 @@ class WidgetLayoutTest {
                 View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.EXACTLY),
             )
             view.layout(0, 0, widthPx, heightPx)
-            assertThat(view.findViewById<View>(R.id.widget_title).width).isGreaterThan(0)
+            val title = view.findViewById<TextView>(R.id.widget_title)
+            val artist = view.findViewById<TextView>(R.id.widget_artist)
+            assertThat(title.width).isGreaterThan(0)
+            assertThat(title.layout.height).isAtMost(title.height)
+            assertThat(artist.width).isGreaterThan(0)
+            assertThat(artist.layout.height).isAtMost(artist.height)
+            assertThat(artist.bottom).isAtMost((artist.parent as View).height)
             if (wave != null && targets != null && bitmap != null) {
                 assertThat(bitmap.width).isWithin(4).of(wave.width)
                 assertThat(bitmap.height).isEqualTo(wave.height.coerceAtMost(44))
@@ -187,7 +193,34 @@ class WidgetLayoutTest {
         assertThat((lyrics.parent as View).bottom).isAtMost(preview.top)
         assertThat(lyrics.right).isAtMost(output.left)
         assertThat(preview.bottom).isAtMost((favorite.parent as View).top)
+        val artist = view.findViewById<TextView>(R.id.widget_artist)
+        assertThat(artist.layout.height).isAtMost(artist.height)
+        assertThat(artist.bottom).isAtMost((artist.parent as View).height)
     }
+
+    @Test
+    fun `medium card keeps title and artist unclipped on shorter four by two cells`() {
+        val density = paparazzi.context.resources.displayMetrics.density
+        val view = paparazzi.inflate<View>(R.layout.widget_clibeats_medium)
+        val title = view.findViewById<TextView>(R.id.widget_title)
+        val artist = view.findViewById<TextView>(R.id.widget_artist)
+        val waveformRow = view.findViewById<View>(R.id.widget_waveform_row)
+        title.text = "We'll Meet Again"
+        artist.text = "TheFatRat & Laura Brehm"
+        val width = (320 * density).roundToInt()
+        val height = (128 * density).roundToInt()
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, width, height)
+        assertThat(title.layout.height).isAtMost(title.height)
+        assertThat(artist.layout.height).isAtMost(artist.height)
+        assertThat(artist.bottom).isAtMost((artist.parent as View).height)
+        assertThat((lyricsParent(title)).bottom).isAtMost(waveformRow.top)
+    }
+
+    private fun lyricsParent(view: View): View = (view.parent as View).parent as View
 
     @Test
     fun `backdrop cover and maximum waveform fit the widget bitmap budget`() {

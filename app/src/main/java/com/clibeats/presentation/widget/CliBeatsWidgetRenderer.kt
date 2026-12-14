@@ -35,9 +35,11 @@ private const val MINI_MAX_HEIGHT_DP = 80
 private const val COMPACT_MAX_HEIGHT_DP = 100
 private const val SMALL_MAX_WIDTH_DP = 180
 private const val LARGE_MIN_HEIGHT_DP = 184
-private const val INLINE_LYRICS_MIN_HEIGHT_DP = 132
+private const val INLINE_LYRICS_MIN_HEIGHT_DP = 140
 private const val LYRICS_ROOMY_HEIGHT_DP = 128
 private const val ROOMY_CARD_HEIGHT_DP = 120
+private const val TALL_MEDIUM_CARD_HEIGHT_DP = 152
+private const val INLINE_LYRICS_FONT_SCALE_PADDING_DP = 28f
 private const val WIDE_CARD_MIN_WIDTH_DP = 320
 private const val MINI_ARTWORK_WIDTH_DP = 144
 
@@ -108,7 +110,7 @@ object CliBeatsWidgetRenderer {
         if (spec.lyricsOnly) {
             bindLyricsMode(context, views, snapshot, colors, roomy = placement.heightDp >= LYRICS_ROOMY_HEIGHT_DP)
         } else {
-            bindOptionalDetails(views, snapshot, placement, colors)
+            bindOptionalDetails(context, views, snapshot, placement, colors)
             bindWaveformContent(context, views, snapshot, placement, withBitmap = withWaveform)
         }
         bindOutputIcon(views, snapshot, colors.accentText, colors.secondaryText)
@@ -126,7 +128,7 @@ object CliBeatsWidgetRenderer {
         when {
             shot.spec.lyricsOnly ->
                 bindLyricsMode(context, views, snapshot, colors, roomy = shot.heightDp >= LYRICS_ROOMY_HEIGHT_DP)
-            shot.spec.bucket == WidgetSizeBucket.MEDIUM_CARD && shot.heightDp >= INLINE_LYRICS_MIN_HEIGHT_DP -> {
+            shot.spec.bucket == WidgetSizeBucket.MEDIUM_CARD && shot.heightDp >= inlineLyricsMinHeightDp(context) -> {
                 bindLyricPreview(views, snapshot, colors, enoughHeight = true)
             }
             shot.spec.bucket == WidgetSizeBucket.LARGE_CARD -> {
@@ -213,9 +215,10 @@ private fun applyResponsivePadding(
             spec.bucket == WidgetSizeBucket.MEDIUM_CARD ->
                 (if (widthDp >= WIDE_CARD_MIN_WIDTH_DP) 18 else 16) to
                     when {
-                        heightDp >= ROOMY_CARD_HEIGHT_DP -> 14
+                        heightDp >= TALL_MEDIUM_CARD_HEIGHT_DP -> 14
+                        heightDp >= ROOMY_CARD_HEIGHT_DP -> 8
                         heightDp < 112 -> 3
-                        else -> 8
+                        else -> 4
                     }
             spec.bucket == WidgetSizeBucket.LARGE_CARD -> 18 to 14
             else -> return
@@ -267,7 +270,7 @@ private fun buildForBucket(
     if (spec.lyricsOnly) {
         bindLyricsMode(context, views, snapshot, colors, roomy = placement.heightDp >= LYRICS_ROOMY_HEIGHT_DP)
     } else {
-        bindOptionalDetails(views, snapshot, placement, colors)
+        bindOptionalDetails(context, views, snapshot, placement, colors)
         bindWaveform(context, views, snapshot, placement)
     }
     bindControls(context, views, snapshot, spec.bucket, colors)
@@ -299,7 +302,13 @@ internal fun bindGlassLayers(
     views.setImageViewResource(R.id.widget_rim, rim)
 }
 
+private fun inlineLyricsMinHeightDp(context: Context): Int {
+    val extraFontScale = (context.resources.configuration.fontScale - 1f).coerceAtLeast(0f)
+    return (INLINE_LYRICS_MIN_HEIGHT_DP + extraFontScale * INLINE_LYRICS_FONT_SCALE_PADDING_DP).roundToInt()
+}
+
 private fun bindOptionalDetails(
+    context: Context,
     views: RemoteViews,
     snapshot: WidgetStateSnapshot,
     placement: WidgetPlacement,
@@ -307,7 +316,7 @@ private fun bindOptionalDetails(
 ) {
     when (placement.bucket) {
         WidgetSizeBucket.MEDIUM_CARD ->
-            bindLyricPreview(views, snapshot, colors, placement.heightDp >= INLINE_LYRICS_MIN_HEIGHT_DP)
+            bindLyricPreview(views, snapshot, colors, placement.heightDp >= inlineLyricsMinHeightDp(context))
         WidgetSizeBucket.LARGE_CARD -> {
             bindMetaRow(views, snapshot, colors)
             val secondaryLine =

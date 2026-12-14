@@ -1,3 +1,16 @@
+# CLIBeats v2.13.2 — Release Notes
+
+**Android 8.0+ (API 26+)** · **Download** `CLIBeats-v2.13.2.apk` · **Verify** `SHA256SUMS.txt`
+
+A widget layout fix for shorter launcher cells and larger system font scales (including Nothing OS).
+
+## Home-screen widgets
+
+- **No clipped artist names:** Normalized the 4×2, 4×3, 4×1, 2×1, and lyrics-mode widget headers so the track title and artist always keep their full height instead of being compressed on shorter OEM launcher cells or larger font scales.
+- **Responsive inline lyrics & padding:** Tuned medium-card vertical padding and font-scale-aware inline lyric thresholds so the lyric preview only appears when there is enough room.
+
+---
+
 # CLIBeats v2.13.0 — Release Notes
 
 **Android 8.0+ (API 26+)** · **Download** `CLIBeats-v2.13.0.apk` · **Verify** `SHA256SUMS.txt`
