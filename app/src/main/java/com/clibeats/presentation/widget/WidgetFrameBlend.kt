@@ -9,10 +9,10 @@ import android.graphics.Rect
 import kotlin.math.roundToInt
 
 /** Where a cross-fade frame sits between the outgoing and the incoming backdrop. */
-internal val BACKDROP_FADE_RATIOS = floatArrayOf(0.3f, 0.66f)
+internal val BACKDROP_FADE_RATIOS = floatArrayOf(0.70f, 1.0f)
 
-/** Gap between the fade frames. Two frames at this spacing read as a dissolve, not a strobe. */
-internal const val BACKDROP_FADE_FRAME_MS = 60L
+/** Gap between the fade frames. Quick enough for low latency while still reading as a smooth dissolve. */
+internal const val BACKDROP_FADE_FRAME_MS = 45L
 
 private const val FULL_ALPHA = 255
 

@@ -40,6 +40,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -62,8 +63,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val WIDGET_DEBOUNCE_MS = 250L
+private const val WIDGET_DEBOUNCE_MS = 40L
 private const val LYRIC_TICK_MS = 160L
+private const val INITIAL_FADE_RATIO = 0.35f
 private const val MAX_EXTRAPOLATION_MS = 3_000L
 private const val LOCAL_PROVIDER = "local"
 
@@ -121,6 +123,7 @@ class WidgetUpdateCoordinator
         private var cachedAssetKey: WidgetVisualAssetKey? = null
         private var cachedAssets: WidgetVisualAssets? = null
         private val renderMutex = Mutex()
+        private var fadeJob: Job? = null
 
         /** The layout and progress bucket last applied to each widget, so text-only pushes stay partial. */
         private val appliedWidgets = HashMap<Int, AppliedWidgetShot>()
@@ -368,56 +371,93 @@ class WidgetUpdateCoordinator
         private suspend fun pushToLaunchers(
             snapshot: WidgetStateSnapshot,
             persist: Boolean,
-        ) = renderMutex.withLock {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = widgetIds(manager)
-            // No widget on the home screen: nothing to draw or save while music plays.
-            if (ids.isEmpty()) return@withLock
-            if (persist) WidgetSnapshotStore.save(context, snapshot)
+        ) {
+            var pendingFade: Pair<Bitmap, Bitmap>? = null
+            var fadeTargetIds: List<Int> = emptyList()
+            renderMutex.withLock {
+                val manager = AppWidgetManager.getInstance(context)
+                val ids = widgetIds(manager)
+                // No widget on the home screen: nothing to draw or save while music plays.
+                if (ids.isEmpty()) return
+                if (persist) WidgetSnapshotStore.save(context, snapshot)
 
-            val artwork = loadArtworkIfChanged(snapshot.artworkUrl)
-            val assetKey = snapshot.toVisualAssetKey(snapshot.accentArgb)
-            val previous = cachedAssets
-            val reused = previous?.takeIf { cachedAssetKey == assetKey }
-            val assets =
-                reused ?: WidgetBackdropRenderer.render(artwork, snapshot).also { rendered ->
-                    cachedAssetKey = assetKey
-                    cachedAssets = rendered
+                val artwork = loadArtworkIfChanged(snapshot.artworkUrl)
+                val assetKey = snapshot.toVisualAssetKey(snapshot.accentArgb)
+                val previous = cachedAssets
+                val reused = previous?.takeIf { cachedAssetKey == assetKey }
+                val assets =
+                    reused ?: WidgetBackdropRenderer.render(artwork, snapshot).also { rendered ->
+                        cachedAssetKey = assetKey
+                        cachedAssets = rendered
+                    }
+
+                // Publish track metadata, cover art, and controls immediately with zero fade delay.
+                // When switching songs, start from an initial 35% blend and cross-fade the remaining
+                // steps asynchronously so rapid skips or button taps are never stalled by renderMutex.
+                val fadeFrom = previous?.backdrop?.takeIf { shouldFade(snapshot, persist, reused == null) }
+                val initialFrame =
+                    if (fadeFrom != null) {
+                        fadeJob?.cancel()
+                        blendBackdrops(fadeFrom, assets.backdrop, INITIAL_FADE_RATIO)
+                    } else {
+                        null
+                    }
+                val initialAssets =
+                    if (initialFrame != null) assets.copy(backdrop = initialFrame) else assets
+
+                try {
+                    ids.forEach { id ->
+                        applyWidgetUpdate(manager, id, snapshot, initialAssets, reused == null)
+                    }
+                } finally {
+                    initialFrame?.recycle()
                 }
-
-            // A new song used to repaint the whole card in one step. Fading the old backdrop into the
-            // new one over two frames reads as the colour flowing in, not a hard cut.
-            val fadeFrom = previous?.backdrop?.takeIf { shouldFade(snapshot, persist, reused == null) }
-            if (fadeFrom != null) fadeBackdrop(manager, ids, fadeFrom, assets.backdrop)
-
-            ids.forEach { id ->
-                val options = manager.getAppWidgetOptions(id)
-                val placement = placementFor(context, options, id)
-                val spec = specFor(placement, snapshot)
-                val applied = appliedWidgets[id]
-                val full =
-                    applied == null ||
-                        applied.layoutId != spec.layoutId ||
-                        applied.sizeKey != spec.sizeKey ||
-                        spec.idle ||
-                        reused == null
-                if (full) {
-                    val views = CliBeatsWidgetRenderer.buildResponsive(context, snapshot, assets, options, id)
-                    manager.updateAppWidget(id, views)
-                } else {
-                    val views =
-                        CliBeatsWidgetRenderer.buildIncremental(
-                            context = context,
-                            snapshot = snapshot,
-                            placement = placement,
-                            spec = spec,
-                            withWaveform = applied.progressBucket != snapshot.progressBucket,
-                        )
-                    manager.partiallyUpdateAppWidget(id, views)
+                if (persist) displayedTrackId = snapshot.trackId
+                if (fadeFrom != null && initialFrame != null) {
+                    pendingFade = fadeFrom to assets.backdrop
+                    fadeTargetIds = ids
                 }
-                appliedWidgets[id] = AppliedWidgetShot(spec.layoutId, snapshot.progressBucket, spec.sizeKey)
             }
-            if (persist) displayedTrackId = snapshot.trackId
+            val (from, to) = pendingFade ?: return
+            val manager = AppWidgetManager.getInstance(context)
+            fadeJob =
+                scope.launch {
+                    fadeBackdrop(manager, fadeTargetIds, from, to)
+                }
+        }
+
+        private fun applyWidgetUpdate(
+            manager: AppWidgetManager,
+            id: Int,
+            snapshot: WidgetStateSnapshot,
+            assets: WidgetVisualAssets,
+            repainted: Boolean,
+        ) {
+            val options = manager.getAppWidgetOptions(id)
+            val placement = placementFor(context, options, id)
+            val spec = specFor(placement, snapshot)
+            val applied = appliedWidgets[id]
+            val full =
+                applied == null ||
+                    applied.layoutId != spec.layoutId ||
+                    applied.sizeKey != spec.sizeKey ||
+                    spec.idle ||
+                    repainted
+            if (full) {
+                val views = CliBeatsWidgetRenderer.buildResponsive(context, snapshot, assets, options, id)
+                manager.updateAppWidget(id, views)
+            } else {
+                val views =
+                    CliBeatsWidgetRenderer.buildIncremental(
+                        context = context,
+                        snapshot = snapshot,
+                        placement = placement,
+                        spec = spec,
+                        withWaveform = applied.progressBucket != snapshot.progressBucket,
+                    )
+                manager.partiallyUpdateAppWidget(id, views)
+            }
+            appliedWidgets[id] = AppliedWidgetShot(spec.layoutId, snapshot.progressBucket, spec.sizeKey)
         }
 
         private fun shouldFade(
@@ -443,18 +483,21 @@ class WidgetUpdateCoordinator
             to: Bitmap,
         ) {
             for (ratio in BACKDROP_FADE_RATIOS) {
-                val frame = blendBackdrops(from, to, ratio) ?: return
+                delay(BACKDROP_FADE_FRAME_MS)
+                val frame = if (ratio >= 1f) null else blendBackdrops(from, to, ratio)
+                val bitmap = frame ?: to
                 try {
-                    ids.forEach { id ->
-                        val applied = appliedWidgets[id] ?: return@forEach
-                        val views = RemoteViews(context.packageName, applied.layoutId)
-                        views.setImageViewBitmap(R.id.widget_backdrop, frame)
-                        manager.partiallyUpdateAppWidget(id, views)
+                    renderMutex.withLock {
+                        ids.forEach { id ->
+                            val applied = appliedWidgets[id] ?: return@forEach
+                            val views = RemoteViews(context.packageName, applied.layoutId)
+                            views.setImageViewBitmap(R.id.widget_backdrop, bitmap)
+                            manager.partiallyUpdateAppWidget(id, views)
+                        }
                     }
                 } finally {
-                    frame.recycle()
+                    frame?.recycle()
                 }
-                delay(BACKDROP_FADE_FRAME_MS)
             }
         }
 

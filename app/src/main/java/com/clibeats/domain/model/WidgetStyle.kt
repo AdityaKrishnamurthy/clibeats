@@ -14,6 +14,7 @@ enum class WidgetStyle(
     val defaultOpacityPercent: Int,
 ) {
     LIQUID_GLASS("Clear glass", 38),
+    COLORED_GLASS("Coloured glass", 76),
     FROSTED_GLASS("Frosted", 70),
     SOLID_TUI("Solid TUI", 100),
     TRANSLUCENT("Translucent", 45),

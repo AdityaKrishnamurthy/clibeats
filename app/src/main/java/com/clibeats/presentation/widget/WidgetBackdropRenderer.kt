@@ -74,6 +74,10 @@ object WidgetBackdropRenderer {
                 val artTone = artwork?.let(::sampleAverageColor) ?: baseColor
                 canvas.drawColor(withAlpha(blendRgb(baseColor, artTone, 0.12f), alpha))
             }
+            WidgetStyle.COLORED_GLASS -> {
+                drawColoredGlass(canvas, baseColor, artwork, snapshot)
+                applyTriangularDither(out, alpha)
+            }
             WidgetStyle.FROSTED_GLASS -> {
                 drawGlassWash(canvas, baseColor, snapshot)
                 drawArtGlow(canvas, artwork, snapshot.accentArgb, snapshot.themeMode)
@@ -136,6 +140,96 @@ object WidgetBackdropRenderer {
         val top = ((height - side) / 2f).roundToInt()
         return Rect(left, top, left + side, top + side)
     }
+}
+
+private fun drawColoredGlass(
+    canvas: Canvas,
+    baseColor: Int,
+    artwork: Bitmap?,
+    snapshot: WidgetStateSnapshot,
+) {
+    val isLight = snapshot.themeMode == CliBeatsThemeMode.LIGHT
+    val (topRaw, centerRaw, bottomRaw) =
+        if (artwork != null && !artwork.isRecycled) {
+            sampleVibrantRegions(artwork)
+        } else {
+            Triple(
+                snapshot.wallpaperPrimaryArgb ?: snapshot.accentArgb,
+                snapshot.accentArgb,
+                snapshot.wallpaperSecondaryArgb ?: baseColor,
+            )
+        }
+    val baseWeight = if (isLight) 0.48f else 0.34f
+    val topTone = blendRgb(boostSaturation(topRaw, 1.38f, isLight), baseColor, baseWeight)
+    val bottomTone = blendRgb(boostSaturation(bottomRaw, 1.32f, isLight), baseColor, baseWeight + 0.08f)
+    val centerTone = boostSaturation(centerRaw, 1.45f, isLight)
+
+    val w = WASH_WIDTH_PX.toFloat()
+    val h = WASH_HEIGHT_PX.toFloat()
+    val gradientPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+            shader = LinearGradient(0f, 0f, w, h, topTone, bottomTone, Shader.TileMode.CLAMP)
+        }
+    canvas.drawRect(0f, 0f, w, h, gradientPaint)
+
+    val glowPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+            shader =
+                RadialGradient(
+                    w * 0.25f,
+                    h * 0.42f,
+                    w * 0.72f,
+                    intArrayOf(
+                        withAlpha(centerTone, if (isLight) 96 else 128),
+                        withAlpha(topTone, 36),
+                        Color.TRANSPARENT,
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+        }
+    canvas.drawRect(0f, 0f, w, h, glowPaint)
+
+    val sheenPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+            shader =
+                LinearGradient(
+                    0f,
+                    0f,
+                    w * 0.65f,
+                    h * 0.65f,
+                    withAlpha(Color.WHITE, if (isLight) 40 else 22),
+                    Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP,
+                )
+        }
+    canvas.drawRect(0f, 0f, w, h, sheenPaint)
+}
+
+private fun sampleVibrantRegions(bitmap: Bitmap): Triple<Int, Int, Int> {
+    val tiny = Bitmap.createScaledBitmap(bitmap, 4, 4, true)
+    val top = tiny.getPixel(0, 0)
+    val center = tiny.getPixel(2, 1)
+    val bottom = tiny.getPixel(3, 3)
+    if (tiny !== bitmap) tiny.recycle()
+    return Triple(top, center, bottom)
+}
+
+private fun boostSaturation(
+    color: Int,
+    satFactor: Float,
+    isLight: Boolean,
+): Int {
+    val hsv = FloatArray(3)
+    Color.colorToHSV(color, hsv)
+    hsv[1] = (hsv[1] * satFactor).coerceIn(0f, 1f)
+    hsv[2] =
+        if (isLight) {
+            hsv[2].coerceIn(0.45f, 0.92f)
+        } else {
+            hsv[2].coerceIn(0.24f, 0.78f)
+        }
+    return Color.HSVToColor(hsv)
 }
 
 private fun drawGlassWash(

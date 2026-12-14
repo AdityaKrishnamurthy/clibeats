@@ -256,12 +256,13 @@ internal fun bindGlassLayers(
     snapshot: WidgetStateSnapshot,
 ) {
     val isFrosted = snapshot.widgetStyle == WidgetStyle.FROSTED_GLASS
+    val isColored = snapshot.widgetStyle == WidgetStyle.COLORED_GLASS
     val isClear = snapshot.widgetStyle == WidgetStyle.LIQUID_GLASS && snapshot.backdropOpacityPercent > 0
-    views.setViewVisibility(R.id.widget_grain, if (isFrosted) View.VISIBLE else View.GONE)
-    views.setViewVisibility(R.id.widget_rim, if (isFrosted || isClear) View.VISIBLE else View.GONE)
+    views.setViewVisibility(R.id.widget_grain, if (isFrosted || isColored) View.VISIBLE else View.GONE)
+    views.setViewVisibility(R.id.widget_rim, if (isFrosted || isClear || isColored) View.VISIBLE else View.GONE)
     val rim =
         when {
-            isClear -> R.drawable.widget_glass_rim_clear
+            isClear || (isColored && snapshot.backdropOpacityPercent < 85) -> R.drawable.widget_glass_rim_clear
             snapshot.themeMode == CliBeatsThemeMode.LIGHT -> R.drawable.widget_glass_rim_light
             else -> R.drawable.widget_glass_rim_dark
         }
