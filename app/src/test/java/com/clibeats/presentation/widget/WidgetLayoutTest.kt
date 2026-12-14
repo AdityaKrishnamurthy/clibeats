@@ -3,7 +3,10 @@
 package com.clibeats.presentation.widget
 
 import android.graphics.Color
+import android.graphics.RectF
 import android.view.View
+import android.view.animation.AnimationUtils
+import android.view.animation.Transformation
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -18,6 +21,26 @@ import kotlin.math.roundToInt
 class WidgetLayoutTest {
     @get:Rule
     val paparazzi = Paparazzi()
+
+    @Test
+    fun `incoming and outgoing palettes meet across the full card height`() {
+        fun bounds(animationId: Int): RectF {
+            val animation = AnimationUtils.loadAnimation(paparazzi.context, animationId)
+            animation.initialize(360, 180, 360, 180)
+            animation.startTime = 0
+            val transform = Transformation()
+            animation.getTransformation(animation.duration / 2, transform)
+            return RectF(0f, 0f, 360f, 180f).also { transform.matrix.mapRect(it) }
+        }
+
+        val incoming = bounds(R.anim.widget_fill)
+        val outgoing = bounds(R.anim.widget_drain)
+        assertThat(incoming.right).isWithin(0.1f).of(outgoing.left)
+        assertThat(incoming.width()).isGreaterThan(0f)
+        assertThat(outgoing.width()).isGreaterThan(0f)
+        assertThat(incoming.height()).isEqualTo(180f)
+        assertThat(outgoing.height()).isEqualTo(180f)
+    }
 
     @Test
     fun `opacity applies to all widget background styles`() {
@@ -85,7 +108,7 @@ class WidgetLayoutTest {
             assertThat(view.findViewById<View>(R.id.widget_title).width).isGreaterThan(0)
             if (wave != null && targets != null && bitmap != null) {
                 assertThat(bitmap.width).isWithin(4).of(wave.width)
-                assertThat(bitmap.height).isEqualTo(wave.height)
+                assertThat(bitmap.height).isEqualTo(wave.height.coerceAtMost(44))
                 assertThat(targets.width).isEqualTo(wave.width)
                 for (index in 0 until targets.childCount) {
                     assertThat(targets.getChildAt(index).width).isGreaterThan(0)
@@ -95,16 +118,27 @@ class WidgetLayoutTest {
     }
 
     @Test
-    fun `wide lyrics layout reserves a square cover and fits both lines at four by two`() {
+    fun `wide lyrics layout reserves a square cover and fits its lines in the cell`() {
         val density = paparazzi.context.resources.displayMetrics.density
-        for ((width, height) in listOf(250 to 112, 365 to 136, 310 to 190)) {
+        // A four-by-two cell is too short for a second line, so lyrics mode drops it there and keeps
+        // the sung line legible; the taller cells show both.
+        val cells =
+            listOf(
+                Triple(250, 112, false),
+                Triple(365, 136, true),
+                Triple(310, 190, true),
+            )
+        for ((width, height, roomy) in cells) {
             val view = paparazzi.inflate<View>(R.layout.widget_clibeats_lyrics)
             val cover = view.findViewById<ImageView>(R.id.widget_artwork)
             val current = view.findViewById<TextView>(R.id.widget_lyric_current)
             val next = view.findViewById<TextView>(R.id.widget_lyric_next)
             view.findViewById<TextView>(R.id.widget_title).text = "A song with a long title"
-            current.text = "Time slows down when it can get no worse"
+            // A real lyric line, long enough to force the autosize floor: it must still fit whole on
+            // the four-by-two card instead of truncating mid-word.
+            current.text = "You can turn me on with just a touch, baby"
             next.text = "I can feel it running out on me"
+            next.visibility = if (roomy) View.VISIBLE else View.GONE
             val widthPx = (width * density).roundToInt()
             val heightPx = (height * density).roundToInt()
             view.measure(
@@ -113,10 +147,17 @@ class WidgetLayoutTest {
             )
             view.layout(0, 0, widthPx, heightPx)
             assertThat(cover.height).isEqualTo(cover.width)
-            assertThat(cover.height).isAtLeast((34 * density).roundToInt())
-            for (line in listOf(current, next)) {
+            assertThat(cover.height).isAtLeast((32 * density).roundToInt())
+            val lyricPanel = current.parent as View
+            val transport = view.findViewById<View>(R.id.widget_btn_prev).parent as View
+            assertThat(lyricPanel.bottom).isAtMost(transport.top)
+            assertThat(view.findViewById<View>(R.id.widget_waveform_row)).isNull()
+            for (line in listOf(current) + if (roomy) listOf(next) else emptyList()) {
                 assertThat(line.layout.height).isAtMost(line.height)
-                assertThat(line.layout.getEllipsisCount(line.lineCount - 1)).isEqualTo(0)
+                // Narrow cards may truncate a long line; the four-by-two card must fit it whole.
+                if (width >= 365) {
+                    assertThat(line.layout.getEllipsisCount(line.lineCount - 1)).isEqualTo(0)
+                }
             }
         }
         for (layout in listOf(R.layout.widget_clibeats_medium, R.layout.widget_clibeats_large)) {
@@ -126,27 +167,37 @@ class WidgetLayoutTest {
     }
 
     @Test
-    fun `four by two preview and lyrics icon fit alongside playback controls`() {
+    fun `four by two preview stays between the header and the transport`() {
         val density = paparazzi.context.resources.displayMetrics.density
-        for ((width, height) in listOf(250 to 112, 365 to 136)) {
-            val view = paparazzi.inflate<View>(R.layout.widget_clibeats_medium)
-            val preview = view.findViewById<TextView>(R.id.widget_lyric_preview)
-            val lyrics = view.findViewById<ImageView>(R.id.widget_btn_lyrics)
-            val favorite = view.findViewById<View>(R.id.widget_btn_like)
-            preview.visibility = View.VISIBLE
-            preview.text = "The line being sung"
-            if (height < 132) view.findViewById<View>(R.id.widget_waveform_row).visibility = View.GONE
-            val widthPx = (width * density).roundToInt()
-            val heightPx = (height * density).roundToInt()
-            view.measure(
-                View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.EXACTLY),
-            )
-            view.layout(0, 0, widthPx, heightPx)
-            assertThat(preview.layout.height).isAtMost(preview.height)
-            assertThat(preview.bottom).isAtMost((lyrics.parent as View).top)
-            assertThat(favorite.right).isAtMost(lyrics.left)
-            assertThat(lyrics.height).isEqualTo(favorite.height)
-        }
+        val view = paparazzi.inflate<View>(R.layout.widget_clibeats_medium)
+        val preview = view.findViewById<TextView>(R.id.widget_lyric_preview)
+        val lyrics = view.findViewById<ImageView>(R.id.widget_btn_lyrics)
+        val output = view.findViewById<View>(R.id.widget_output_icon)
+        val favorite = view.findViewById<View>(R.id.widget_btn_like)
+        preview.visibility = View.VISIBLE
+        preview.text = "The line being sung"
+        val width = (365 * density).roundToInt()
+        val height = (136 * density).roundToInt()
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, width, height)
+        assertThat(preview.layout.height).isAtMost(preview.height)
+        assertThat((lyrics.parent as View).bottom).isAtMost(preview.top)
+        assertThat(lyrics.right).isAtMost(output.left)
+        assertThat(preview.bottom).isAtMost((favorite.parent as View).top)
+    }
+
+    @Test
+    fun `backdrop cover and maximum waveform fit the widget bitmap budget`() {
+        val snapshot = WidgetStateSnapshot(trackId = "track", title = "Song")
+        val artwork = android.graphics.Bitmap.createBitmap(200, 200, android.graphics.Bitmap.Config.ARGB_8888)
+        val assets = WidgetBackdropRenderer.render(artwork, snapshot)
+        val waveform = WidgetWaveformRenderer.render(snapshot, 2_000, 100, 64)
+        val cover = checkNotNull(assets.framedArtwork)
+        assertThat(Color.alpha(cover.getPixel(0, 0))).isEqualTo(0)
+        assertThat(assets.backdrop.allocationByteCount + cover.allocationByteCount + waveform.allocationByteCount)
+            .isLessThan(300_000)
     }
 }

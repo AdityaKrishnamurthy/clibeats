@@ -118,6 +118,17 @@ and are never removed by the caches: each keeps its own cover and lyrics for off
 Playback continues in the background with notification and lock-screen controls. After the app is closed,
 the media card in Quick Settings resumes the last song from where you left off.
 
+Add a CLIBeats widget from your launcher's widget picker. The Medium and Large widgets let you tap the
+waveform to seek and open synced lyrics from the track header. Play, skip and favorite controls stay
+available while lyrics are open.
+
+Settings → **Appearance** includes widget style and background opacity. **Clear glass** lets the
+launcher wallpaper show through a lightly tinted surface with a lit rim. Raise the opacity if
+text is hard to read on a bright or busy wallpaper, or choose **Solid TUI** for a plain background.
+**Coloured glass** picks up colours from the cover. On Android 12 and later, a track change slides
+the new song into view as its colours fill the card. Opening or closing lyrics keeps the same
+background. Turning off system animations makes both changes immediate.
+
 ## Updates
 
 When a new version is released, a pop-up offers **DOWNLOAD** or **LATER** (hides it for a day). The APK is

@@ -8,6 +8,17 @@ import org.junit.Test
 
 class WidgetRenderKeyTest {
     @Test
+    fun `only song and focus changes start motion on an active widget`() {
+        val card = WidgetRenderSpec(10, WidgetSizeBucket.MEDIUM_CARD, false, false, 250120)
+        val shot = AppliedWidgetShot("one", 1, 0, card, 0, 120)
+        assertThat(shot.shouldAnimate("one", card)).isFalse()
+        assertThat(shot.shouldAnimate("two", card)).isTrue()
+        assertThat(shot.shouldAnimate("one", card.copy(layoutId = 11, lyricsOnly = true))).isTrue()
+        assertThat(shot.shouldAnimate("one", card.copy(layoutId = 12, sizeKey = 250190))).isFalse()
+        assertThat(shot.shouldAnimate(null, card.copy(idle = true))).isFalse()
+    }
+
+    @Test
     fun `500ms playback ticks within same 5s bucket keep identical render key`() {
         val base =
             WidgetStateSnapshot(
@@ -33,6 +44,7 @@ class WidgetRenderKeyTest {
         assertThat(base.copy(isLiked = true).toRenderKey()).isNotEqualTo(base.toRenderKey())
         assertThat(base.copy(outputIconName = WidgetOutputIcon.BLUETOOTH.name).toRenderKey())
             .isNotEqualTo(base.toRenderKey())
+        assertThat(base.copy(outputLabel = "Bluetooth speaker").toRenderKey()).isNotEqualTo(base.toRenderKey())
         assertThat(base.copy(upNextLabel = "Next Song · Artist").toRenderKey()).isNotEqualTo(base.toRenderKey())
         assertThat(
             base.copy(widgetStyleName = WidgetStyle.SOLID_TUI.name).toRenderKey(),
@@ -75,7 +87,7 @@ class WidgetRenderKeyTest {
 
     @Test
     fun `waveform width bar counts and seeking follow the space in the card`() {
-        assertThat(WidgetWaveformRenderer.contentWidthDp(250)).isEqualTo(138)
+        assertThat(WidgetWaveformRenderer.contentWidthDp(250)).isEqualTo(130)
         assertThat(WidgetWaveformRenderer.barCount(68, large = false)).isEqualTo(17)
         assertThat(WidgetWaveformRenderer.barCount(200, large = false)).isEqualTo(50)
         assertThat(WidgetWaveformRenderer.barCount(200, large = true)).isEqualTo(66)
@@ -84,9 +96,22 @@ class WidgetRenderKeyTest {
     }
 
     @Test
-    fun `frosted is the default and an explicit solid style is preserved`() {
-        assertThat(WidgetStyle.fromName(null)).isEqualTo(WidgetStyle.FROSTED_GLASS)
+    fun `clear glass is the default and previously selected styles are preserved`() {
+        assertThat(WidgetStyle.fromName(null)).isEqualTo(WidgetStyle.LIQUID_GLASS)
+        assertThat(WidgetStyle.fromName("LIQUID_GLASS").displayName).isEqualTo("Clear glass")
+        assertThat(WidgetStyle.fromName("COLORED_GLASS")).isEqualTo(WidgetStyle.COLORED_GLASS)
+        assertThat(WidgetStyle.fromName("COLORED_GLASS").displayName).isEqualTo("Coloured glass")
+        assertThat(WidgetStyle.fromName("FROSTED_GLASS")).isEqualTo(WidgetStyle.FROSTED_GLASS)
+        assertThat(WidgetStyle.fromName("BORDERLESS")).isEqualTo(WidgetStyle.BORDERLESS)
+        assertThat(WidgetStyle.fromName("BORDERLESS").defaultOpacityPercent).isEqualTo(0)
         assertThat(WidgetStateSnapshot(widgetStyleName = "SOLID_TUI").widgetStyle).isEqualTo(WidgetStyle.SOLID_TUI)
+    }
+
+    @Test
+    fun `play pause does not regenerate the cached glass and cover`() {
+        val paused = WidgetStateSnapshot(trackId = "t1", title = "Song")
+        val playing = paused.copy(isPlaying = true)
+        assertThat(playing.toVisualAssetKey(playing.accentArgb)).isEqualTo(paused.toVisualAssetKey(paused.accentArgb))
     }
 
     @Test

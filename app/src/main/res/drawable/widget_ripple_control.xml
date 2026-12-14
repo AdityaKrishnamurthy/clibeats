@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Touch feedback for the transport glyphs. RemoteViews cannot run a view animation, but a launcher
+    that delivers touch to a clickable child still expands a ripple. The mid-grey is deliberate: it
+    reads on both the dark and the light glass without depending on the host theme.
+-->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#3D808080">
+    <item android:id="@android:id/mask">
+        <shape android:shape="oval">
+            <solid android:color="#FFFFFFFF" />
+        </shape>
+    </item>
+</ripple>
