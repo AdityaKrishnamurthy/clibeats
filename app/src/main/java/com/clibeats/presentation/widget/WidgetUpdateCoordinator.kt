@@ -65,7 +65,7 @@ import javax.inject.Singleton
 
 private const val WIDGET_DEBOUNCE_MS = 40L
 private const val LYRIC_TICK_MS = 160L
-private const val INITIAL_FADE_RATIO = 0.35f
+private const val INITIAL_FADE_RATIO = 0.14f
 private const val MAX_EXTRAPOLATION_MS = 3_000L
 private const val LOCAL_PROVIDER = "local"
 
@@ -469,7 +469,6 @@ class WidgetUpdateCoordinator
                 repainted &&
                 displayedTrackId != null &&
                 displayedTrackId != snapshot.trackId &&
-                snapshot.isPlaying &&
                 power.isInteractive
 
         /**
