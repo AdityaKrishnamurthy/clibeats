@@ -216,7 +216,7 @@ private fun buildForBucket(
     val views = RemoteViews(context.packageName, spec.layoutId)
     applyResponsivePadding(context, views, spec, placement.widthDp, placement.heightDp)
     views.setImageViewBitmap(R.id.widget_backdrop, assets.backdrop)
-    bindGlassLayers(views, snapshot, assets)
+    bindGlassLayers(views, snapshot)
     if (assets.framedArtwork != null) {
         views.setImageViewBitmap(R.id.widget_artwork, assets.framedArtwork)
     } else {
@@ -254,21 +254,18 @@ private fun buildForBucket(
 internal fun bindGlassLayers(
     views: RemoteViews,
     snapshot: WidgetStateSnapshot,
-    assets: WidgetVisualAssets,
 ) {
-    val isFrosted =
-        snapshot.widgetStyle == WidgetStyle.FROSTED_GLASS ||
-            (snapshot.widgetStyle == WidgetStyle.LIQUID_GLASS && !assets.hasOpticalRim)
+    val isFrosted = snapshot.widgetStyle == WidgetStyle.FROSTED_GLASS
+    val isClear = snapshot.widgetStyle == WidgetStyle.LIQUID_GLASS && snapshot.backdropOpacityPercent > 0
     views.setViewVisibility(R.id.widget_grain, if (isFrosted) View.VISIBLE else View.GONE)
-    views.setViewVisibility(R.id.widget_rim, if (isFrosted) View.VISIBLE else View.GONE)
-    views.setImageViewResource(
-        R.id.widget_rim,
-        if (snapshot.themeMode == CliBeatsThemeMode.LIGHT) {
-            R.drawable.widget_glass_rim_light
-        } else {
-            R.drawable.widget_glass_rim_dark
-        },
-    )
+    views.setViewVisibility(R.id.widget_rim, if (isFrosted || isClear) View.VISIBLE else View.GONE)
+    val rim =
+        when {
+            isClear -> R.drawable.widget_glass_rim_clear
+            snapshot.themeMode == CliBeatsThemeMode.LIGHT -> R.drawable.widget_glass_rim_light
+            else -> R.drawable.widget_glass_rim_dark
+        }
+    views.setImageViewResource(R.id.widget_rim, rim)
 }
 
 private fun bindOptionalDetails(

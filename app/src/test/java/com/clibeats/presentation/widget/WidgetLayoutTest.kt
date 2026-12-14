@@ -174,7 +174,7 @@ class WidgetLayoutTest {
         val waveform = WidgetWaveformRenderer.render(snapshot, 2_000, 100, 64)
         val cover = checkNotNull(assets.framedArtwork)
         assertThat(Color.alpha(cover.getPixel(0, 0))).isEqualTo(0)
-        val largestBackdropBytes = LIQUID_WIDTH_PX * LIQUID_HEIGHT_PX * 4
-        assertThat(largestBackdropBytes + cover.allocationByteCount + waveform.allocationByteCount).isLessThan(480_000)
+        assertThat(assets.backdrop.allocationByteCount + cover.allocationByteCount + waveform.allocationByteCount)
+            .isLessThan(300_000)
     }
 }

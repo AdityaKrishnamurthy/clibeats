@@ -85,8 +85,9 @@ class WidgetRenderKeyTest {
     }
 
     @Test
-    fun `liquid glass is the default and previously selected styles are preserved`() {
+    fun `clear glass is the default and previously selected styles are preserved`() {
         assertThat(WidgetStyle.fromName(null)).isEqualTo(WidgetStyle.LIQUID_GLASS)
+        assertThat(WidgetStyle.fromName("LIQUID_GLASS").displayName).isEqualTo("Clear glass")
         assertThat(WidgetStyle.fromName("FROSTED_GLASS")).isEqualTo(WidgetStyle.FROSTED_GLASS)
         assertThat(WidgetStateSnapshot(widgetStyleName = "SOLID_TUI").widgetStyle).isEqualTo(WidgetStyle.SOLID_TUI)
     }

@@ -78,7 +78,7 @@ open class CliBeatsWidgetProvider : AppWidgetProvider() {
         val cached = WidgetSnapshotStore.load(context)
         // A placeholder until the coordinator supplies the cover: render the real glass treatment so
         // the card never shows the frosted wash and then swap.
-        val fallbackAssets = WidgetBackdropRenderer.render(artwork = null, snapshot = cached, allowHardware = true)
+        val fallbackAssets = WidgetBackdropRenderer.render(artwork = null, snapshot = cached)
         appWidgetIds.forEach { id ->
             val options = appWidgetManager.getAppWidgetOptions(id)
             val views = CliBeatsWidgetRenderer.buildResponsive(context, cached, fallbackAssets, options, id)

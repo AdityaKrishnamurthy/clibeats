@@ -122,9 +122,9 @@ Add a CLIBeats widget from your launcher's widget picker. The Medium and Large w
 waveform to seek and open synced lyrics from the track header. Play, skip and favorite controls stay
 available while lyrics are open.
 
-Settings → **Appearance** includes widget style and background opacity. Liquid Glass uses album art
-and the wallpaper's color palette on compatible Android 13+ devices. If the effect can't render,
-the widget uses a frosted background. Choose **Solid TUI** for a plain background.
+Settings → **Appearance** includes widget style and background opacity. **Clear glass** lets the
+launcher wallpaper show through a lightly tinted surface with a lit rim. Raise the opacity if
+text is hard to read on a bright or busy wallpaper, or choose **Solid TUI** for a plain background.
 
 ## Updates
 

@@ -13,7 +13,7 @@ internal fun buildIdle(
 ): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.widget_clibeats_idle)
     views.setImageViewBitmap(R.id.widget_backdrop, assets.backdrop)
-    bindGlassLayers(views, snapshot, assets)
+    bindGlassLayers(views, snapshot)
     views.setTextColor(R.id.widget_idle_prompt, colors.secondaryText)
     views.setTextColor(R.id.widget_idle_hint, colors.primaryText)
     bindResume(context, views, snapshot)
