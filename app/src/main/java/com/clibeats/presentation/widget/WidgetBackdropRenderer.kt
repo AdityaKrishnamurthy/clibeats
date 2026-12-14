@@ -12,6 +12,8 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
+import android.os.Build
+import android.util.Log
 import com.clibeats.domain.model.WidgetStyle
 import com.clibeats.presentation.theme.CliBeatsThemeMode
 import kotlin.math.min
@@ -35,6 +37,7 @@ private const val WALLPAPER_BOTTOM_MIX = 0.16f
 data class WidgetVisualAssets(
     val backdrop: Bitmap,
     val framedArtwork: Bitmap?,
+    val hasOpticalRim: Boolean = false,
 )
 
 /**
@@ -47,10 +50,13 @@ object WidgetBackdropRenderer {
     fun render(
         artwork: Bitmap?,
         snapshot: WidgetStateSnapshot,
+        allowHardware: Boolean = false,
     ): WidgetVisualAssets {
+        val glass = if (allowHardware) renderColoredGlassBackdrop(artwork, snapshot) else null
         return WidgetVisualAssets(
-            backdrop = renderBackdrop(artwork, snapshot),
+            backdrop = glass ?: renderBackdrop(artwork, snapshot),
             framedArtwork = artwork?.let(::renderFramedArtwork),
+            hasOpticalRim = glass != null,
         )
     }
 
@@ -140,6 +146,61 @@ object WidgetBackdropRenderer {
         val top = ((height - side) / 2f).roundToInt()
         return Rect(left, top, left + side, top + side)
     }
+}
+
+@Suppress("TooGenericExceptionCaught") // GPU and buffer failures vary by device and driver.
+private fun renderColoredGlassBackdrop(
+    artwork: Bitmap?,
+    snapshot: WidgetStateSnapshot,
+): Bitmap? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || snapshot.widgetStyle != WidgetStyle.COLORED_GLASS) {
+        return null
+    }
+    val base = baseColorFor(snapshot.themeMode)
+    val seed = liquidGlassSource(artwork, snapshot, base)
+    return try {
+        WidgetLiquidGlassRenderer.render(
+            seed,
+            snapshot.themeMode == CliBeatsThemeMode.LIGHT,
+            snapshot.backdropOpacityPercent / 100f,
+        )
+    } catch (error: RuntimeException) {
+        Log.w("WidgetBackdrop", "Coloured glass unavailable; using CPU fallback", error)
+        null
+    } finally {
+        seed.recycle()
+    }
+}
+
+private fun liquidGlassSource(
+    artwork: Bitmap?,
+    snapshot: WidgetStateSnapshot,
+    base: Int,
+): Bitmap {
+    val source = Bitmap.createBitmap(LIQUID_WIDTH_PX, LIQUID_HEIGHT_PX, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(source)
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    paint.shader =
+        LinearGradient(
+            0f,
+            0f,
+            source.width.toFloat(),
+            source.height.toFloat(),
+            snapshot.wallpaperPrimaryArgb ?: base,
+            snapshot.wallpaperSecondaryArgb ?: snapshot.accentArgb,
+            Shader.TileMode.CLAMP,
+        )
+    canvas.drawPaint(paint)
+    if (artwork != null) {
+        val side = artwork.height.coerceAtMost(artwork.width / 2).coerceAtLeast(1)
+        val left = (artwork.width - side * 2).coerceAtLeast(0) / 2
+        val top = (artwork.height - side) / 2
+        val crop = Rect(left, top, (left + side * 2).coerceAtMost(artwork.width), top + side)
+        paint.shader = null
+        paint.alpha = 180
+        canvas.drawBitmap(artwork, crop, Rect(0, 0, source.width, source.height), paint)
+    }
+    return source
 }
 
 private fun drawColoredGlass(

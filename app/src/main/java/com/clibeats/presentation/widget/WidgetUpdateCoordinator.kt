@@ -386,7 +386,7 @@ class WidgetUpdateCoordinator
                 val previous = cachedAssets
                 val reused = previous?.takeIf { cachedAssetKey == assetKey }
                 val assets =
-                    reused ?: WidgetBackdropRenderer.render(artwork, snapshot).also { rendered ->
+                    reused ?: WidgetBackdropRenderer.render(artwork, snapshot, allowHardware = true).also { rendered ->
                         cachedAssetKey = assetKey
                         cachedAssets = rendered
                     }
