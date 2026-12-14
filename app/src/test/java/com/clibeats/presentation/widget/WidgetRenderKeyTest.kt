@@ -102,6 +102,8 @@ class WidgetRenderKeyTest {
         assertThat(WidgetStyle.fromName("COLORED_GLASS")).isEqualTo(WidgetStyle.COLORED_GLASS)
         assertThat(WidgetStyle.fromName("COLORED_GLASS").displayName).isEqualTo("Coloured glass")
         assertThat(WidgetStyle.fromName("FROSTED_GLASS")).isEqualTo(WidgetStyle.FROSTED_GLASS)
+        assertThat(WidgetStyle.fromName("BORDERLESS")).isEqualTo(WidgetStyle.BORDERLESS)
+        assertThat(WidgetStyle.fromName("BORDERLESS").defaultOpacityPercent).isEqualTo(0)
         assertThat(WidgetStateSnapshot(widgetStyleName = "SOLID_TUI").widgetStyle).isEqualTo(WidgetStyle.SOLID_TUI)
     }
 

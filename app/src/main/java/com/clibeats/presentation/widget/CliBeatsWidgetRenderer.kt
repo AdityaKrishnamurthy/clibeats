@@ -283,8 +283,13 @@ internal fun bindGlassLayers(
         snapshot.widgetStyle == WidgetStyle.FROSTED_GLASS ||
             (snapshot.widgetStyle == WidgetStyle.COLORED_GLASS && !assets.hasOpticalRim)
     val isClear = snapshot.widgetStyle == WidgetStyle.LIQUID_GLASS && snapshot.backdropOpacityPercent > 0
+    val isBorderless = snapshot.widgetStyle == WidgetStyle.BORDERLESS
+    views.setViewVisibility(
+        R.id.widget_backdrop,
+        if (isBorderless && snapshot.backdropOpacityPercent == 0) View.GONE else View.VISIBLE,
+    )
     views.setViewVisibility(R.id.widget_grain, if (isFrosted) View.VISIBLE else View.GONE)
-    views.setViewVisibility(R.id.widget_rim, if (isFrosted || isClear) View.VISIBLE else View.GONE)
+    views.setViewVisibility(R.id.widget_rim, if (!isBorderless && (isFrosted || isClear)) View.VISIBLE else View.GONE)
     val rim =
         when {
             isClear -> R.drawable.widget_glass_rim_clear

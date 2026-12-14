@@ -18,6 +18,7 @@ enum class WidgetStyle(
     FROSTED_GLASS("Frosted", 70),
     SOLID_TUI("Solid TUI", 100),
     TRANSLUCENT("Translucent", 45),
+    BORDERLESS("Borderless", 0),
     ;
 
     companion object {

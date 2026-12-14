@@ -71,6 +71,10 @@ object WidgetBackdropRenderer {
 
         when (snapshot.widgetStyle) {
             WidgetStyle.SOLID_TUI -> canvas.drawColor(withAlpha(baseColor, alpha))
+            WidgetStyle.BORDERLESS -> {
+                val color = if (alpha == 0) Color.TRANSPARENT else withAlpha(baseColor, alpha)
+                canvas.drawColor(color)
+            }
             WidgetStyle.TRANSLUCENT -> {
                 val tint = blendRgb(baseColor, snapshot.wallpaperPrimaryArgb ?: baseColor, WALLPAPER_TOP_MIX)
                 canvas.drawColor(withAlpha(tint, alpha))
