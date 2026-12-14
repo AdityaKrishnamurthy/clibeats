@@ -95,11 +95,12 @@ object CliBeatsWidgetRenderer {
         context: Context,
         snapshot: WidgetStateSnapshot,
         placement: WidgetPlacement,
-        spec: WidgetRenderSpec,
-        withWaveform: Boolean,
+        shot: AppliedWidgetShot,
     ): RemoteViews {
         val colors = colorsFor(snapshot)
-        val views = RemoteViews(context.packageName, spec.layoutId)
+        val spec = shot.spec
+        val withWaveform = shot.progressBucket != snapshot.progressBucket
+        val views = RemoteViews(context.packageName, shot.hostLayoutId)
         views.setTextViewText(R.id.widget_title, snapshot.title)
         views.setTextColor(R.id.widget_title, colors.primaryText)
         views.setTextViewText(R.id.widget_artist, subtitleFor(snapshot, spec.bucket))
@@ -112,6 +113,28 @@ object CliBeatsWidgetRenderer {
         }
         bindOutputIcon(views, snapshot, colors.accentText, colors.secondaryText)
         bindControls(context, views, snapshot, spec.bucket, colors)
+        return views
+    }
+
+    internal fun lyricUpdate(
+        context: Context,
+        snapshot: WidgetStateSnapshot,
+        shot: AppliedWidgetShot,
+    ): RemoteViews? {
+        val views = RemoteViews(context.packageName, shot.hostLayoutId)
+        val colors = colorsFor(snapshot)
+        when {
+            shot.spec.lyricsOnly ->
+                bindLyricsMode(context, views, snapshot, colors, roomy = shot.heightDp >= LYRICS_ROOMY_HEIGHT_DP)
+            shot.spec.bucket == WidgetSizeBucket.MEDIUM_CARD && shot.heightDp >= INLINE_LYRICS_MIN_HEIGHT_DP -> {
+                bindLyricPreview(views, snapshot, colors, enoughHeight = true)
+            }
+            shot.spec.bucket == WidgetSizeBucket.LARGE_CARD -> {
+                views.setViewVisibility(R.id.widget_secondary_line, View.VISIBLE)
+                views.setTextViewText(R.id.widget_secondary_line, lyricText(snapshot, colors))
+            }
+            else -> return null
+        }
         return views
     }
 

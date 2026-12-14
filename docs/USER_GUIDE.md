@@ -125,6 +125,9 @@ available while lyrics are open.
 Settings → **Appearance** includes widget style and background opacity. **Clear glass** lets the
 launcher wallpaper show through a lightly tinted surface with a lit rim. Raise the opacity if
 text is hard to read on a bright or busy wallpaper, or choose **Solid TUI** for a plain background.
+**Coloured glass** picks up colours from the cover. On Android 12 and later, a track change slides
+the new song into view as its colours fill the card. Opening or closing lyrics keeps the same
+background. Turning off system animations makes both changes immediate.
 
 ## Updates
 

@@ -2,6 +2,7 @@
 
 package com.clibeats.presentation.widget
 
+import android.animation.ValueAnimator
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
 import android.content.Context
@@ -18,7 +19,6 @@ import androidx.compose.ui.graphics.toArgb
 import coil.ImageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
-import com.clibeats.R
 import com.clibeats.data.lyrics.LocalLyricsRepository
 import com.clibeats.data.lyrics.online.OnlineLyricsRepository
 import com.clibeats.data.lyrics.online.OnlineLyricsResult
@@ -40,7 +40,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -65,7 +64,6 @@ import javax.inject.Singleton
 
 private const val WIDGET_DEBOUNCE_MS = 40L
 private const val LYRIC_TICK_MS = 160L
-private const val INITIAL_FADE_RATIO = 0.14f
 private const val MAX_EXTRAPOLATION_MS = 3_000L
 private const val LOCAL_PROVIDER = "local"
 
@@ -89,11 +87,23 @@ private data class WidgetTrackLyrics(
 )
 
 /** What was last applied to a widget, so the next push can stay a cheap partial update. */
-private data class AppliedWidgetShot(
-    val layoutId: Int,
+internal data class AppliedWidgetShot(
+    val trackId: String?,
+    val hostLayoutId: Int,
+    val generation: Int,
+    val spec: WidgetRenderSpec,
     val progressBucket: Long,
-    val sizeKey: Int,
-)
+    val heightDp: Int,
+) {
+    fun canPatch(next: AppliedWidgetShot): Boolean = spec == next.spec && trackId == next.trackId && !spec.idle
+
+    fun shouldAnimate(
+        nextTrack: String?,
+        spec: WidgetRenderSpec,
+    ): Boolean =
+        trackId != null && nextTrack != null && !spec.idle &&
+            (trackId != nextTrack || (this.spec.sizeKey == spec.sizeKey && this.spec.lyricsOnly != spec.lyricsOnly))
+}
 
 /**
  * Observes playback state, favorites, audio route, and theme preferences to push debounced,
@@ -122,15 +132,16 @@ class WidgetUpdateCoordinator
         private var cachedArtworkBitmap: Bitmap? = null
         private var cachedAssetKey: WidgetVisualAssetKey? = null
         private var cachedAssets: WidgetVisualAssets? = null
+
+        // Serialize snapshot preparation, but allow transport feedback while cover art is loading.
+        private val prepareMutex = Mutex()
         private val renderMutex = Mutex()
-        private var fadeJob: Job? = null
 
         /** The layout and progress bucket last applied to each widget, so text-only pushes stay partial. */
         private val appliedWidgets = HashMap<Int, AppliedWidgetShot>()
 
         /** Timed lyrics for the current track, kept so the karaoke can advance between position polls. */
         private var loadedLyrics: WidgetTrackLyrics? = null
-        private var displayedTrackId: String? = null
 
         /** When the newest position was received, so a lyric tick can extrapolate from it. */
         @Volatile
@@ -254,7 +265,7 @@ class WidgetUpdateCoordinator
                         val manager = AppWidgetManager.getInstance(context)
                         widgetIds(manager).forEach { id ->
                             val layoutId =
-                                appliedWidgets[id]?.layoutId
+                                appliedWidgets[id]?.hostLayoutId
                                     ?: currentLayoutId(manager, id, base)
                                     ?: return@forEach
                             val views = RemoteViews(context.packageName, layoutId)
@@ -372,9 +383,8 @@ class WidgetUpdateCoordinator
             snapshot: WidgetStateSnapshot,
             persist: Boolean,
         ) {
-            var pendingFade: Pair<Bitmap, Bitmap>? = null
-            var fadeTargetIds: List<Int> = emptyList()
-            renderMutex.withLock {
+            prepareMutex.withLock {
+                if (!persist && latest?.let { it !== snapshot } == true) return
                 val manager = AppWidgetManager.getInstance(context)
                 val ids = widgetIds(manager)
                 // No widget on the home screen: nothing to draw or save while music plays.
@@ -391,39 +401,13 @@ class WidgetUpdateCoordinator
                         cachedAssets = rendered
                     }
 
-                // Publish track metadata, cover art, and controls immediately with zero fade delay.
-                // When switching songs, start from an initial 35% blend and cross-fade the remaining
-                // steps asynchronously so rapid skips or button taps are never stalled by renderMutex.
-                val fadeFrom = previous?.backdrop?.takeIf { shouldFade(snapshot, persist, reused == null) }
-                val initialFrame =
-                    if (fadeFrom != null) {
-                        fadeJob?.cancel()
-                        blendBackdrops(fadeFrom, assets.backdrop, INITIAL_FADE_RATIO)
-                    } else {
-                        null
-                    }
-                val initialAssets =
-                    if (initialFrame != null) assets.copy(backdrop = initialFrame) else assets
-
-                try {
+                renderMutex.withLock {
+                    appliedWidgets.keys.retainAll(ids.toSet())
                     ids.forEach { id ->
-                        applyWidgetUpdate(manager, id, snapshot, initialAssets, reused == null)
+                        applyWidgetUpdate(manager, id, snapshot, assets, previous?.backdrop, reused == null)
                     }
-                } finally {
-                    initialFrame?.recycle()
-                }
-                if (persist) displayedTrackId = snapshot.trackId
-                if (fadeFrom != null && initialFrame != null) {
-                    pendingFade = fadeFrom to assets.backdrop
-                    fadeTargetIds = ids
                 }
             }
-            val (from, to) = pendingFade ?: return
-            val manager = AppWidgetManager.getInstance(context)
-            fadeJob =
-                scope.launch {
-                    fadeBackdrop(manager, fadeTargetIds, from, to)
-                }
         }
 
         private fun applyWidgetUpdate(
@@ -431,73 +415,42 @@ class WidgetUpdateCoordinator
             id: Int,
             snapshot: WidgetStateSnapshot,
             assets: WidgetVisualAssets,
+            previousBackdrop: Bitmap?,
             repainted: Boolean,
         ) {
             val options = manager.getAppWidgetOptions(id)
             val placement = placementFor(context, options, id)
             val spec = specFor(placement, snapshot)
             val applied = appliedWidgets[id]
-            val full =
-                applied == null ||
-                    applied.layoutId != spec.layoutId ||
-                    applied.sizeKey != spec.sizeKey ||
-                    spec.idle ||
-                    repainted
-            if (full) {
-                val views = CliBeatsWidgetRenderer.buildResponsive(context, snapshot, assets, options, id)
-                manager.updateAppWidget(id, views)
-            } else {
-                val views =
-                    CliBeatsWidgetRenderer.buildIncremental(
-                        context = context,
-                        snapshot = snapshot,
-                        placement = placement,
-                        spec = spec,
-                        withWaveform = applied.progressBucket != snapshot.progressBucket,
-                    )
-                manager.partiallyUpdateAppWidget(id, views)
+            val next =
+                AppliedWidgetShot(
+                    trackId = snapshot.trackId,
+                    hostLayoutId = spec.layoutId,
+                    generation = (applied?.generation ?: 0) + 1,
+                    spec = spec,
+                    progressBucket = snapshot.progressBucket,
+                    heightDp = placement.heightDp,
+                )
+            if (applied?.canPatch(next) == true && !repainted) {
+                val delta = CliBeatsWidgetRenderer.buildIncremental(context, snapshot, placement, applied)
+                manager.partiallyUpdateAppWidget(id, delta)
+                appliedWidgets[id] = applied.copy(progressBucket = next.progressBucket)
+                return
             }
-            appliedWidgets[id] = AppliedWidgetShot(spec.layoutId, snapshot.progressBucket, spec.sizeKey)
-        }
-
-        private fun shouldFade(
-            snapshot: WidgetStateSnapshot,
-            persist: Boolean,
-            repainted: Boolean,
-        ): Boolean =
-            persist &&
-                repainted &&
-                displayedTrackId != null &&
-                displayedTrackId != snapshot.trackId &&
-                power.isInteractive
-
-        /**
-         * Two blended frames published before the real update. Launchers that coalesce widget updates
-         * simply show the final frame, so this degrades to today's behaviour rather than glitching.
-         */
-        private suspend fun fadeBackdrop(
-            manager: AppWidgetManager,
-            ids: List<Int>,
-            from: Bitmap,
-            to: Bitmap,
-        ) {
-            for (ratio in BACKDROP_FADE_RATIOS) {
-                delay(BACKDROP_FADE_FRAME_MS)
-                val frame = if (ratio >= 1f) null else blendBackdrops(from, to, ratio)
-                val bitmap = frame ?: to
-                try {
-                    renderMutex.withLock {
-                        ids.forEach { id ->
-                            val applied = appliedWidgets[id] ?: return@forEach
-                            val views = RemoteViews(context.packageName, applied.layoutId)
-                            views.setImageViewBitmap(R.id.widget_backdrop, bitmap)
-                            manager.partiallyUpdateAppWidget(id, views)
-                        }
-                    }
-                } finally {
-                    frame?.recycle()
+            val views = CliBeatsWidgetRenderer.buildResponsive(context, snapshot, assets, options, id)
+            val motionEnabled = power.isInteractive && ValueAnimator.areAnimatorsEnabled()
+            val animate = motionEnabled && applied?.shouldAnimate(next.trackId, spec) == true
+            val result =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && animate) {
+                    val songChanged = applied?.trackId != next.trackId
+                    val coloured = snapshot.widgetStyle == WidgetStyle.COLORED_GLASS
+                    val outgoing = previousBackdrop.takeIf { songChanged && coloured }
+                    widgetMotionScene(views, assets.backdrop, outgoing, songChanged, next.generation)
+                } else {
+                    views
                 }
-            }
+            manager.updateAppWidget(id, result)
+            appliedWidgets[id] = next.copy(hostLayoutId = result.layoutId)
         }
 
         private suspend fun runLyricTicker() {
@@ -526,15 +479,23 @@ class WidgetUpdateCoordinator
             val lyric = widgetLyricAt(lyrics.lyrics, snapshot.positionMs + elapsed) ?: return
             val frame = lyric.current to lyric.sungChars
             if (frame == lastTickedLyric) return
-            pushToLaunchers(
-                snapshot.copy(
-                    lyricLine = lyric.current,
-                    lyricSungChars = lyric.sungChars,
-                    lyricNext = lyric.next,
-                ),
-                persist = false,
-            )
-            lastTickedLyric = frame
+            val tick =
+                snapshot.copy(lyricLine = lyric.current, lyricSungChars = lyric.sungChars, lyricNext = lyric.next)
+            renderMutex.withLock {
+                if (latest !== snapshot) return
+                publishLyric(tick)
+                lastTickedLyric = frame
+            }
+        }
+
+        private fun publishLyric(tick: WidgetStateSnapshot) {
+            val manager = AppWidgetManager.getInstance(context)
+            appliedWidgets.forEach { (id, shot) ->
+                if (shot.trackId == tick.trackId) {
+                    val delta = CliBeatsWidgetRenderer.lyricUpdate(context, tick, shot)
+                    if (delta != null) manager.partiallyUpdateAppWidget(id, delta)
+                }
+            }
         }
 
         private suspend fun loadArtworkIfChanged(url: String?): Bitmap? =

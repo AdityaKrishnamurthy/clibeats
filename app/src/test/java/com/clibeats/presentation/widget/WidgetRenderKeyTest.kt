@@ -8,6 +8,17 @@ import org.junit.Test
 
 class WidgetRenderKeyTest {
     @Test
+    fun `only song and focus changes start motion on an active widget`() {
+        val card = WidgetRenderSpec(10, WidgetSizeBucket.MEDIUM_CARD, false, false, 250120)
+        val shot = AppliedWidgetShot("one", 1, 0, card, 0, 120)
+        assertThat(shot.shouldAnimate("one", card)).isFalse()
+        assertThat(shot.shouldAnimate("two", card)).isTrue()
+        assertThat(shot.shouldAnimate("one", card.copy(layoutId = 11, lyricsOnly = true))).isTrue()
+        assertThat(shot.shouldAnimate("one", card.copy(layoutId = 12, sizeKey = 250190))).isFalse()
+        assertThat(shot.shouldAnimate(null, card.copy(idle = true))).isFalse()
+    }
+
+    @Test
     fun `500ms playback ticks within same 5s bucket keep identical render key`() {
         val base =
             WidgetStateSnapshot(

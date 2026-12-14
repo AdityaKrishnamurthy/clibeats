@@ -3,7 +3,10 @@
 package com.clibeats.presentation.widget
 
 import android.graphics.Color
+import android.graphics.RectF
 import android.view.View
+import android.view.animation.AnimationUtils
+import android.view.animation.Transformation
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -18,6 +21,26 @@ import kotlin.math.roundToInt
 class WidgetLayoutTest {
     @get:Rule
     val paparazzi = Paparazzi()
+
+    @Test
+    fun `incoming and outgoing palettes meet across the full card height`() {
+        fun bounds(animationId: Int): RectF {
+            val animation = AnimationUtils.loadAnimation(paparazzi.context, animationId)
+            animation.initialize(360, 180, 360, 180)
+            animation.startTime = 0
+            val transform = Transformation()
+            animation.getTransformation(animation.duration / 2, transform)
+            return RectF(0f, 0f, 360f, 180f).also { transform.matrix.mapRect(it) }
+        }
+
+        val incoming = bounds(R.anim.widget_fill)
+        val outgoing = bounds(R.anim.widget_drain)
+        assertThat(incoming.right).isWithin(0.1f).of(outgoing.left)
+        assertThat(incoming.width()).isGreaterThan(0f)
+        assertThat(outgoing.width()).isGreaterThan(0f)
+        assertThat(incoming.height()).isEqualTo(180f)
+        assertThat(outgoing.height()).isEqualTo(180f)
+    }
 
     @Test
     fun `opacity applies to all widget background styles`() {
