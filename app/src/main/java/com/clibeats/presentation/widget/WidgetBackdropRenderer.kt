@@ -300,11 +300,6 @@ private fun blendRgb(
     return Color.rgb(red, green, blue)
 }
 
-private fun withAlpha(
-    color: Int,
-    alpha: Int,
-): Int = Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
-
 private fun baseColorFor(themeMode: CliBeatsThemeMode): Int =
     when (themeMode) {
         CliBeatsThemeMode.DARK, CliBeatsThemeMode.SYSTEM -> DARK_BASE

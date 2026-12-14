@@ -84,10 +84,5 @@ object WidgetWaveformRenderer {
         large: Boolean,
     ): Int = (widthDp / if (large) 3 else 4).coerceIn(12, if (large) 96 else 72)
 
-    private fun withAlpha(
-        color: Int,
-        alpha: Int,
-    ): Int = Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
-
     private fun primaryText(isLight: Boolean): Int = if (isLight) 0xFF111111.toInt() else 0xFFF2F2F2.toInt()
 }

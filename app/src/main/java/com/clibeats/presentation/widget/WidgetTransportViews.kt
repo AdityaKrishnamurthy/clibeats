@@ -67,6 +67,24 @@ internal fun bindResume(
     )
 }
 
+/**
+ * Only the play/pause glyph and its label, for the echo a tap paints before the playback service has
+ * reported back. A launcher hands a widget no pressed state and RemoteViews cannot animate, so the
+ * icon flip is the one bit of feedback a tap can own.
+ */
+internal fun bindPlayingEcho(
+    context: Context,
+    views: RemoteViews,
+    playing: Boolean,
+) {
+    views.setImageViewResource(
+        R.id.widget_btn_play_pause,
+        if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
+    )
+    val description = if (playing) R.string.widget_pause else R.string.widget_play
+    views.setContentDescription(R.id.widget_btn_play_pause, context.getText(description))
+}
+
 private fun bindLike(
     context: Context,
     views: RemoteViews,

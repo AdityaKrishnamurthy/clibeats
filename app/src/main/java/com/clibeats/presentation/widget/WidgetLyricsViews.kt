@@ -7,6 +7,19 @@ import android.content.Intent
 import android.view.View
 import android.widget.RemoteViews
 import com.clibeats.R
+import com.clibeats.presentation.theme.CliBeatsThemeMode
+
+internal fun lyricsToggleIntent(
+    context: Context,
+    widgetId: Int,
+): PendingIntent? {
+    val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(widgetId)?.provider ?: return null
+    val intent =
+        Intent(CliBeatsWidgetProvider.ACTION_TOGGLE_LYRICS)
+            .setComponent(provider)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+    return PendingIntent.getBroadcast(context, widgetId, intent, PendingIntent.FLAG_IMMUTABLE)
+}
 
 internal fun bindLyricsToggle(
     context: Context,
@@ -15,12 +28,7 @@ internal fun bindLyricsToggle(
     focused: Boolean,
     colors: WidgetColors,
 ) {
-    val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(widgetId)?.provider ?: return
-    val intent =
-        Intent(CliBeatsWidgetProvider.ACTION_TOGGLE_LYRICS)
-            .setComponent(provider)
-            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-    val pending = PendingIntent.getBroadcast(context, widgetId, intent, PendingIntent.FLAG_IMMUTABLE)
+    val pending = lyricsToggleIntent(context, widgetId) ?: return
     val label = if (focused) R.string.widget_show_player else R.string.widget_show_lyrics
 
     val icon = if (focused) R.drawable.ic_widget_close else R.drawable.ic_widget_lyrics
@@ -35,8 +43,9 @@ internal fun bindLyricsMode(
     views: RemoteViews,
     snapshot: WidgetStateSnapshot,
     colors: WidgetColors,
+    roomy: Boolean,
 ) {
-    views.setTextColor(R.id.widget_lyric_current, colors.primaryText)
+    views.setTextColor(R.id.widget_lyric_current, restLyricColor(colors.primaryText, snapshot.isLightTheme))
     val line =
         when {
             snapshot.hasLyric -> lyricText(snapshot, colors)
@@ -44,7 +53,10 @@ internal fun bindLyricsMode(
             else -> context.getText(R.string.widget_no_synced_lyrics)
         }
     views.setTextViewText(R.id.widget_lyric_current, line)
-    views.setViewVisibility(R.id.widget_lyric_next, if (snapshot.lyricNext.isBlank()) View.GONE else View.VISIBLE)
+    // On a short cell the next line would steal the height the sung line needs, so it only shows
+    // when the card actually has room for two lines.
+    val showNext = roomy && snapshot.lyricNext.isNotBlank()
+    views.setViewVisibility(R.id.widget_lyric_next, if (showNext) View.VISIBLE else View.GONE)
     views.setTextColor(R.id.widget_lyric_next, colors.secondaryText)
     views.setTextViewText(R.id.widget_lyric_next, snapshot.lyricNext)
 }
@@ -63,4 +75,13 @@ internal fun bindLyricPreview(
 internal fun lyricText(
     snapshot: WidgetStateSnapshot,
     colors: WidgetColors,
-): CharSequence = widgetLyricText(snapshot.lyricLine, snapshot.lyricSungChars, colors.accentText, colors.primaryText)
+): CharSequence =
+    widgetLyricText(
+        line = snapshot.lyricLine,
+        sung = snapshot.lyricSungChars,
+        sungColor = sungLyricColor(colors.accentText, snapshot.isLightTheme),
+        restColor = restLyricColor(colors.primaryText, snapshot.isLightTheme),
+    )
+
+internal val WidgetStateSnapshot.isLightTheme: Boolean
+    get() = themeMode == CliBeatsThemeMode.LIGHT

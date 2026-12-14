@@ -76,7 +76,9 @@ open class CliBeatsWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         val cached = WidgetSnapshotStore.load(context)
-        val fallbackAssets = WidgetBackdropRenderer.render(artwork = null, snapshot = cached)
+        // A placeholder until the coordinator supplies the cover: render the real glass treatment so
+        // the card never shows the frosted wash and then swap.
+        val fallbackAssets = WidgetBackdropRenderer.render(artwork = null, snapshot = cached, allowHardware = true)
         appWidgetIds.forEach { id ->
             val options = appWidgetManager.getAppWidgetOptions(id)
             val views = CliBeatsWidgetRenderer.buildResponsive(context, cached, fallbackAssets, options, id)
@@ -94,7 +96,12 @@ open class CliBeatsWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
+        // Options change when the widget is resized and when lyrics mode toggles. Re-laying out from a
+        // freshly rendered fallback would flash a card without its cover, so let the coordinator
+        // rebuild from the images it already has for this track.
+        runCatching {
+            widgetEntryPoint(context).widgetUpdateCoordinator().requestImmediateRefresh()
+        }
     }
 
     override fun onDeleted(

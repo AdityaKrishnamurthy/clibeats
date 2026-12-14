@@ -2,6 +2,7 @@
 
 package com.clibeats.presentation.widget
 
+import android.graphics.Color
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -55,7 +56,21 @@ internal fun widgetLyricAt(
 
 private const val BREAK_AFTER_MS = 2_000L
 
-/** [line] with its first [sung] characters in [sungColor] and the rest in [restColor]. */
+/** Glyphs the sung colour fades over, so the wipe has a soft leading edge instead of a hard cut. */
+private const val FEATHER_CHARS = 4
+
+private const val REST_ALPHA_DARK = 168
+private const val REST_ALPHA_LIGHT = 150
+private const val SUNG_WHITE_MIX = 0.38f
+
+/**
+ * [line] with its first [sung] characters in [sungColor], fading into [restColor] over the last few
+ * glyphs. RemoteViews cannot animate a text shader, so the gradient is what makes the highlight read
+ * as a wipe that follows the voice rather than two flat colours meeting at a seam.
+ *
+ * Spans are merged into runs: a 60-glyph line sends three colour spans plus the four feather glyphs,
+ * not sixty, because every span crosses Binder on each lyric tick.
+ */
 internal fun widgetLyricText(
     line: String,
     sung: Int,
@@ -63,10 +78,36 @@ internal fun widgetLyricText(
     restColor: Int,
 ): CharSequence {
     val split = sung.coerceIn(0, line.length)
+
+    fun colorAt(index: Int): Int {
+        val remaining = split - index
+        return when {
+            remaining <= 0 -> restColor
+            remaining >= FEATHER_CHARS -> sungColor
+            else -> blendArgb(sungColor, restColor, (FEATHER_CHARS - remaining).toFloat() / FEATHER_CHARS)
+        }
+    }
+
     return SpannableString(line).apply {
-        if (split > 0) setSpan(ForegroundColorSpan(sungColor), 0, split, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (split < line.length) {
-            setSpan(ForegroundColorSpan(restColor), split, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        var start = 0
+        while (start < line.length) {
+            val color = colorAt(start)
+            var end = start + 1
+            while (end < line.length && colorAt(end) == color) end++
+            setSpan(ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            start = end
         }
     }
 }
+
+/** The bright end of the wipe: the accent keeps its hue but gains enough luminance to stop looking muddy. */
+internal fun sungLyricColor(
+    accentText: Int,
+    lightTheme: Boolean,
+): Int = if (lightTheme) accentText else blendArgb(accentText, Color.WHITE, SUNG_WHITE_MIX)
+
+/** The not-yet-sung end of the wipe, dimmed so the sung words stay the brightest thing on the card. */
+internal fun restLyricColor(
+    primaryText: Int,
+    lightTheme: Boolean,
+): Int = withAlpha(primaryText, if (lightTheme) REST_ALPHA_LIGHT else REST_ALPHA_DARK)
