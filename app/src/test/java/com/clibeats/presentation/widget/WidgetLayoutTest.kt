@@ -95,16 +95,27 @@ class WidgetLayoutTest {
     }
 
     @Test
-    fun `wide lyrics layout reserves a square cover and fits both lines at four by two`() {
+    fun `wide lyrics layout reserves a square cover and fits its lines in the cell`() {
         val density = paparazzi.context.resources.displayMetrics.density
-        for ((width, height) in listOf(250 to 112, 365 to 136, 310 to 190)) {
+        // A four-by-two cell is too short for a second line, so lyrics mode drops it there and keeps
+        // the sung line legible; the taller cells show both.
+        val cells =
+            listOf(
+                Triple(250, 112, false),
+                Triple(365, 136, true),
+                Triple(310, 190, true),
+            )
+        for ((width, height, roomy) in cells) {
             val view = paparazzi.inflate<View>(R.layout.widget_clibeats_lyrics)
             val cover = view.findViewById<ImageView>(R.id.widget_artwork)
             val current = view.findViewById<TextView>(R.id.widget_lyric_current)
             val next = view.findViewById<TextView>(R.id.widget_lyric_next)
             view.findViewById<TextView>(R.id.widget_title).text = "A song with a long title"
-            current.text = "Time slows down"
+            // A real lyric line, long enough to force the autosize floor: it must still fit whole on
+            // the four-by-two card instead of truncating mid-word.
+            current.text = "You can turn me on with just a touch, baby"
             next.text = "I can feel it running out on me"
+            next.visibility = if (roomy) View.VISIBLE else View.GONE
             val widthPx = (width * density).roundToInt()
             val heightPx = (height * density).roundToInt()
             view.measure(
@@ -118,7 +129,7 @@ class WidgetLayoutTest {
             val transport = view.findViewById<View>(R.id.widget_btn_prev).parent as View
             assertThat(lyricPanel.bottom).isAtMost(transport.top)
             assertThat(view.findViewById<View>(R.id.widget_waveform_row)).isNull()
-            for (line in listOf(current, next)) {
+            for (line in listOf(current) + if (roomy) listOf(next) else emptyList()) {
                 assertThat(line.layout.height).isAtMost(line.height)
                 // Narrow cards may truncate a long line; the four-by-two card must fit it whole.
                 if (width >= 365) {
