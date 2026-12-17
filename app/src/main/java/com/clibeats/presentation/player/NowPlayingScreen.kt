@@ -643,7 +643,13 @@ fun NowPlayingScreen(
                     )
                     Slider(
                         value = volume,
-                        thumb = { Box(Modifier.size(14.dp).background(CliBeatsAccent, CircleShape)) },
+                        thumb = {
+                            Box(
+                                Modifier
+                                    .size(width = 4.dp, height = 20.dp)
+                                    .background(CliBeatsAccent, RoundedCornerShape(2.dp)),
+                            )
+                        },
                         onValueChange = viewModel::setVolume,
                         modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                         colors =

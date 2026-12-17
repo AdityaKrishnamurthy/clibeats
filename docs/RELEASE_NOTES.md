@@ -8,7 +8,7 @@ Playback reliability fixes, cleaner Equalizer controls with a live spectrum, and
 
 - **Reliable playback & play/pause state:** Fixed stream fallback retry handling and prevented the play button from appearing paused while audio is still buffering.
 - **Single-line `[ LOCAL ]` badge:** Kept the `[ LOCAL ]` badge on one line on narrower screens.
-- **Volume pointer:** Shortened the volume slider thumb/pointer to a cleaner proportion.
+- **Volume pointer:** Shortened the vertical volume slider pointer to a cleaner height.
 
 ## Equalizer
 
