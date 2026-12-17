@@ -69,9 +69,9 @@ import com.clibeats.presentation.component.TuiBlock
 import com.clibeats.presentation.component.TuiButton
 import com.clibeats.presentation.theme.CliBeatsTextSecondary
 import com.clibeats.presentation.theme.LocalAccentColor
-import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import java.util.Locale
 
 /** Full-screen terminal equalizer: response graph, live waveform, draggable bands and presets. */
 @OptIn(ExperimentalLayoutApi::class)
