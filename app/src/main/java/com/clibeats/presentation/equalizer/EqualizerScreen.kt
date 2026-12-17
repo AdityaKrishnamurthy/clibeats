@@ -72,6 +72,7 @@ import com.clibeats.presentation.theme.LocalAccentColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
+import kotlin.math.abs
 
 /** Full-screen terminal equalizer: response graph, live waveform, draggable bands and presets. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -404,15 +405,14 @@ private fun gainAtY(
 ): Float {
     val fraction = ((y - topPx) / (bottomPx - topPx)).coerceIn(0f, 1f)
     val gain = EQUALIZER_MAX_GAIN_DB - fraction * (EQUALIZER_MAX_GAIN_DB - EQUALIZER_MIN_GAIN_DB)
-    return if (kotlin.math.abs(gain) < 0.5f) 0f else gain
+    return if (abs(gain) < 0.5f) 0f else gain
 }
 
 private fun formatFrequency(hz: Int): String = if (hz >= 1_000) "${hz / 1_000} kHz" else "$hz Hz"
 
 private fun formatFrequencyShort(hz: Int): String = if (hz >= 1_000) "${hz / 1_000}k" else "$hz"
 
-private fun formatGainShort(db: Float): String =
-    if (kotlin.math.abs(db) < 0.5f) "0" else String.format(Locale.US, "%+.0f", db)
+private fun formatGainShort(db: Float): String = if (abs(db) < 0.5f) "0" else String.format(Locale.US, "%+.0f", db)
 
 private fun formatDb(db: Float): String = String.format(Locale.US, "%+.1f dB", db)
 
