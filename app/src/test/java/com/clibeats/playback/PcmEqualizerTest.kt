@@ -79,6 +79,30 @@ class PcmEqualizerTest {
         assertEquals(7.49, measuredGainDb(16_000, 12_000, 9f), 0.15)
     }
 
+    @Test
+    fun spectrumTracksOutputGainWithoutConsumingPlaybackSamples() {
+        val samples = tone(1_000)
+        val stereo = ShortArray(samples.size * 2) { samples[it / 2] }
+        val processor = processor(EqualizerState(enabled = true))
+        val analyzer = OutputSpectrum(SAMPLE_RATE, 2)
+
+        fun measure(): FloatArray {
+            val pcm = ByteBuffer.allocate(stereo.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            processor.render(stereo).forEach { pcm.putShort(it) }
+            pcm.flip()
+            var result = FloatArray(0)
+            analyzer.read(pcm) { result = it }
+            assertEquals(0, pcm.position())
+            return result
+        }
+
+        val flat = measure()
+        assertEquals(15, flat.indices.maxBy { flat[it] })
+        processor.update(EqualizerState(enabled = true).withBandGain(EQUALIZER_BANDS_HZ.indexOf(1_000), 9f))
+        val boosted = measure()
+        assertEquals(9f / 72, boosted[15] - flat[15], 0.02f)
+    }
+
     private fun measuredGainDb(
         centerHz: Int,
         signalHz: Int,
