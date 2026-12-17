@@ -931,8 +931,8 @@ private fun TransportControls(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (state.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                contentDescription = if (state.isPlaying) "Pause" else "Play",
+                imageVector = if (state.showPause) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                contentDescription = if (state.showPause) "Pause" else "Play",
                 tint = CliBeatsAccent,
                 modifier = Modifier.size(40.dp),
             )

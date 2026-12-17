@@ -206,6 +206,13 @@ class YouTubeMusicProvider
         }
 
         /** Playback: follows the Audio Quality setting. */
+        // A URL can resolve successfully and still be rejected when Media3 opens it.
+        private val rejectedStream = java.util.concurrent.atomic.AtomicReference<String?>()
+
+        internal fun preferFallback(trackId: String) {
+            rejectedStream.set(ProviderId.rawSourceId(providerId, trackId))
+        }
+
         override suspend fun stream(trackId: String): ProviderResult<String> {
             return resolveStream(trackId, forDownload = false)
         }
@@ -232,7 +239,9 @@ class YouTubeMusicProvider
             val variant = if (tier == StreamTier.HIGH) "" else tier.name.lowercase()
 
             // 1. Check cache
-            val cached = streamCacheManager.get(providerId, rawId, variant)
+            val retry = !forDownload && rejectedStream.get() == rawId
+            if (retry) rejectedStream.set(null)
+            val cached = if (retry) null else streamCacheManager.get(providerId, rawId, variant)
             if (cached != null) {
                 DiagnosticLogger.logStreamUrlResolved(
                     traceId = traceId,
@@ -246,7 +255,7 @@ class YouTubeMusicProvider
 
             // 2. Fast path: direct InnerTube call with ANDROID_MUSIC (no PO token, 1.2s budget)
             val fast =
-                resolveWithInnerTube(
+                if (retry) null else resolveWithInnerTube(
                     rawId = rawId,
                     traceId = traceId,
                     options = StreamExtractOptions(tier = tier),
@@ -254,7 +263,7 @@ class YouTubeMusicProvider
                     timeoutMs = FAST_PATH_TIMEOUT_MS,
                     poTokenResult = null,
                 )
-            if (fast.info != null) {
+            if (fast?.info != null) {
                 recordStreamSuccess(streamCacheManager, providerId, traceId, rawId, fast.info, variant)
                 return ProviderResult.Success(fast.info.url)
             }

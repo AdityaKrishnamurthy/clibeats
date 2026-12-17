@@ -137,6 +137,7 @@ class PlayerAdapter
                         playWhenReady: Boolean,
                         reason: Int,
                     ) {
+                        updateState()
                         if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
                             sleepTimer.setPauseAtEndOfTrack(false)
                         }
@@ -277,6 +278,7 @@ class PlayerAdapter
         }
 
         fun play() {
+            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
             if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
                 player.prepare()
             }
@@ -360,7 +362,7 @@ class PlayerAdapter
         private fun skipAfterError() {
             val title = queueController.getOrNull(player.currentMediaItemIndex)?.title ?: "this song"
             consecutiveFailures++
-            if (player.hasNextMediaItem() && consecutiveFailures < MAX_CONSECUTIVE_FAILURES) {
+            if (player.playWhenReady && player.hasNextMediaItem() && consecutiveFailures < MAX_CONSECUTIVE_FAILURES) {
                 _messages.tryEmit("Couldn't play \"$title\" — skipped")
                 player.seekToNextMediaItem()
                 player.prepare()
@@ -378,6 +380,9 @@ class PlayerAdapter
                 if (!retryable || track == null || retriedMediaId == track.id) return@synchronized false
                 retriedMediaId = track.id
                 streamResolver.invalidate(track.providerId, track.id)
+                if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
+                    streamResolver.preferFallback(track.providerId, track.id)
+                }
                 val position = player.currentPosition.coerceAtLeast(0L)
                 val fresh = track.copy(streamUrl = track.streamUrl?.takeUnless { it.startsWith("http") })
                 queueController.replaceTrackAt(index, fresh)

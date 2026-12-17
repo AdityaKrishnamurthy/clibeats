@@ -84,6 +84,7 @@ internal object PlayerMediaBridge {
             currentTrack = currentTrack,
             currentIndex = if (currentTrack != null) currentIndex else -1,
             isPlaying = player.isPlaying,
+            bufferingToPlay = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING,
             positionMs = player.currentPosition.coerceAtLeast(0L),
             bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
             repeatMode = mappedRepeatMode(player.repeatMode),
@@ -102,5 +103,7 @@ internal object PlayerMediaBridge {
 
     fun isRetryableError(error: PlaybackException): Boolean =
         error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
             error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
 }
