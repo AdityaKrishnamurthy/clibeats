@@ -65,9 +65,8 @@ internal fun bindLyricPreview(
     views: RemoteViews,
     snapshot: WidgetStateSnapshot,
     colors: WidgetColors,
-    enoughHeight: Boolean,
 ) {
-    val visible = snapshot.hasLyric && enoughHeight
+    val visible = snapshot.hasLyric
     views.setViewVisibility(R.id.widget_lyric_preview, if (visible) View.VISIBLE else View.GONE)
     if (visible) views.setTextViewText(R.id.widget_lyric_preview, lyricText(snapshot, colors))
 }

@@ -35,7 +35,7 @@ private const val MINI_MAX_HEIGHT_DP = 80
 private const val COMPACT_MAX_HEIGHT_DP = 100
 private const val SMALL_MAX_WIDTH_DP = 180
 private const val LARGE_MIN_HEIGHT_DP = 184
-private const val INLINE_LYRICS_MIN_HEIGHT_DP = 140
+private const val INLINE_LYRICS_MIN_HEIGHT_DP = 132
 private const val LYRICS_ROOMY_HEIGHT_DP = 128
 private const val ROOMY_CARD_HEIGHT_DP = 120
 private const val TALL_MEDIUM_CARD_HEIGHT_DP = 152
@@ -128,8 +128,8 @@ object CliBeatsWidgetRenderer {
         when {
             shot.spec.lyricsOnly ->
                 bindLyricsMode(context, views, snapshot, colors, roomy = shot.heightDp >= LYRICS_ROOMY_HEIGHT_DP)
-            shot.spec.bucket == WidgetSizeBucket.MEDIUM_CARD && shot.heightDp >= inlineLyricsMinHeightDp(context) -> {
-                bindLyricPreview(views, snapshot, colors, enoughHeight = true)
+            shot.spec.bucket == WidgetSizeBucket.MEDIUM_CARD -> {
+                bindMediumPreview(context, views, snapshot, colors, shot.heightDp)
             }
             shot.spec.bucket == WidgetSizeBucket.LARGE_CARD -> {
                 views.setViewVisibility(R.id.widget_secondary_line, View.VISIBLE)
@@ -270,8 +270,8 @@ private fun buildForBucket(
     if (spec.lyricsOnly) {
         bindLyricsMode(context, views, snapshot, colors, roomy = placement.heightDp >= LYRICS_ROOMY_HEIGHT_DP)
     } else {
-        bindOptionalDetails(context, views, snapshot, placement, colors)
         bindWaveform(context, views, snapshot, placement)
+        bindOptionalDetails(context, views, snapshot, placement, colors)
     }
     bindControls(context, views, snapshot, spec.bucket, colors)
     return views
@@ -307,6 +307,21 @@ private fun inlineLyricsMinHeightDp(context: Context): Int {
     return (INLINE_LYRICS_MIN_HEIGHT_DP + extraFontScale * INLINE_LYRICS_FONT_SCALE_PADDING_DP).roundToInt()
 }
 
+private fun bindMediumPreview(
+    context: Context,
+    views: RemoteViews,
+    snapshot: WidgetStateSnapshot,
+    colors: WidgetColors,
+    heightDp: Int,
+) {
+    // On short launchers the lyric takes the waveform slot, preserving metadata and controls.
+    val showWaveform =
+        !snapshot.trackId.isNullOrBlank() && snapshot.durationMs > 0L &&
+            (!snapshot.hasLyric || heightDp >= inlineLyricsMinHeightDp(context))
+    views.setViewVisibility(R.id.widget_waveform_row, if (showWaveform) View.VISIBLE else View.GONE)
+    bindLyricPreview(views, snapshot, colors)
+}
+
 private fun bindOptionalDetails(
     context: Context,
     views: RemoteViews,
@@ -316,7 +331,7 @@ private fun bindOptionalDetails(
 ) {
     when (placement.bucket) {
         WidgetSizeBucket.MEDIUM_CARD ->
-            bindLyricPreview(views, snapshot, colors, placement.heightDp >= inlineLyricsMinHeightDp(context))
+            bindMediumPreview(context, views, snapshot, colors, placement.heightDp)
         WidgetSizeBucket.LARGE_CARD -> {
             bindMetaRow(views, snapshot, colors)
             val secondaryLine =
