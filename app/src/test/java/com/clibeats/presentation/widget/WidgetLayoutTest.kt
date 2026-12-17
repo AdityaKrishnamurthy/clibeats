@@ -67,14 +67,7 @@ class WidgetLayoutTest {
                 positionMs = 60_000,
             )
         val density = paparazzi.context.resources.displayMetrics.density
-        val layouts =
-            listOf(
-                Triple(R.layout.widget_clibeats_mini, 110, 56),
-                Triple(R.layout.widget_clibeats_small, 110, 112),
-                Triple(R.layout.widget_clibeats_compact, 250, 64),
-                Triple(R.layout.widget_clibeats_medium, 250, 112),
-                Triple(R.layout.widget_clibeats_large, 310, 190),
-            )
+        val layouts = widgetSizes()
         for ((layout, width, height) in layouts) {
             val view = paparazzi.inflate<View>(layout)
             if (layout == R.layout.widget_clibeats_mini) {
@@ -122,6 +115,15 @@ class WidgetLayoutTest {
             }
         }
     }
+
+    private fun widgetSizes() =
+        listOf(
+            Triple(R.layout.widget_clibeats_mini, 110, 56),
+            Triple(R.layout.widget_clibeats_small, 110, 112),
+            Triple(R.layout.widget_clibeats_compact, 250, 64),
+            Triple(R.layout.widget_clibeats_medium, 250, 112),
+            Triple(R.layout.widget_clibeats_large, 310, 190),
+        )
 
     @Test
     fun `wide lyrics layout reserves a square cover and fits its lines in the cell`() {
