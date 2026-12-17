@@ -86,6 +86,7 @@ fun EqualizerScreen(
     var panelMessage by remember { mutableStateOf<String?>(null) }
     var liveGains by remember { mutableStateOf(state.gainsDb) }
 
+    LaunchedEffect(viewModel) { viewModel.setEnabled(true) }
     LaunchedEffect(state.gainsDb) { liveGains = state.gainsDb }
 
     Column(
