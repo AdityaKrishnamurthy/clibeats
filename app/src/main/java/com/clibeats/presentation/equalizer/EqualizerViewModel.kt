@@ -17,6 +17,10 @@ class EqualizerViewModel
     ) : ViewModel() {
         val state: StateFlow<EqualizerState> = controller.state
 
+        init {
+            controller.setEnabled(true)
+        }
+
         fun setEnabled(enabled: Boolean) = controller.setEnabled(enabled)
 
         fun setPreset(preset: EqualizerPreset) = controller.setPreset(preset)
