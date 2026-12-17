@@ -129,6 +129,7 @@ import androidx.compose.ui.unit.lerp as lerpDp
 
 /** Full-screen player opened from the bottom PlayerBar. Collects state itself (ticks stay local). */
 @Suppress("FunctionNaming", "LongMethod", "CyclomaticComplexMethod")
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun NowPlayingScreen(
     viewModel: PlayerViewModel,
@@ -642,6 +643,7 @@ fun NowPlayingScreen(
                     )
                     Slider(
                         value = volume,
+                        thumb = { Box(Modifier.size(14.dp).background(CliBeatsAccent, CircleShape)) },
                         onValueChange = viewModel::setVolume,
                         modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                         colors =
