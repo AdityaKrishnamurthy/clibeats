@@ -158,6 +158,7 @@ fun EqualizerScreen(
         TuiBlock(title = "Presets", isActive = state.enabled) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FlowRow(
+                    maxItemsInEachRow = 3,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -165,6 +166,7 @@ fun EqualizerScreen(
                         PresetChip(
                             preset = preset,
                             selected = state.preset == preset,
+                            modifier = Modifier.weight(1f),
                             onClick = {
                                 liveGains = preset.gains()
                                 viewModel.setPreset(preset)
@@ -376,19 +378,21 @@ private fun StepButton(
 private fun PresetChip(
     preset: EqualizerPreset,
     selected: Boolean,
+    modifier: Modifier,
     onClick: () -> Unit,
 ) {
     val accent = LocalAccentColor.current
     Text(
         text = preset.label,
+        textAlign = TextAlign.Center,
         style = MaterialTheme.typography.labelSmall,
         color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier =
-            Modifier
+            modifier
                 .background(accent.copy(alpha = if (selected) 0.14f else 0f))
                 .border(1.dp, if (selected) accent else MaterialTheme.colorScheme.outlineVariant)
-                .clickable(enabled = preset != EqualizerPreset.CUSTOM, role = Role.RadioButton, onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .clickable(role = Role.RadioButton, onClick = onClick)
+                .padding(horizontal = 4.dp, vertical = 12.dp),
     )
 }
 
@@ -398,14 +402,16 @@ private fun gainAtY(
     bottomPx: Float,
 ): Float {
     val fraction = ((y - topPx) / (bottomPx - topPx)).coerceIn(0f, 1f)
-    return EQUALIZER_MAX_GAIN_DB - fraction * (EQUALIZER_MAX_GAIN_DB - EQUALIZER_MIN_GAIN_DB)
+    val gain = EQUALIZER_MAX_GAIN_DB - fraction * (EQUALIZER_MAX_GAIN_DB - EQUALIZER_MIN_GAIN_DB)
+    return if (kotlin.math.abs(gain) < 0.5f) 0f else gain
 }
 
 private fun formatFrequency(hz: Int): String = if (hz >= 1_000) "${hz / 1_000} kHz" else "$hz Hz"
 
 private fun formatFrequencyShort(hz: Int): String = if (hz >= 1_000) "${hz / 1_000}k" else "$hz"
 
-private fun formatGainShort(db: Float): String = String.format(Locale.US, "%+.0f", db)
+private fun formatGainShort(db: Float): String =
+    if (kotlin.math.abs(db) < 0.5f) "0" else String.format(Locale.US, "%+.0f", db)
 
 private fun formatDb(db: Float): String = String.format(Locale.US, "%+.1f dB", db)
 
