@@ -80,7 +80,15 @@ class YouTubeMusicProviderTest {
     @Test
     fun `rejected stream retries with alternate extractor before primary client`() =
         runTest {
-            val alternate = ExtractedStreamInfo("https://example.org/music", "example.org", 140, "audio/mp4", 128000, Long.MAX_VALUE)
+            val alternate =
+                ExtractedStreamInfo(
+                    url = "https://example.org/music",
+                    host = "example.org",
+                    itag = 140,
+                    mimeType = "audio/mp4",
+                    bitrate = 128_000,
+                    expiresAtMs = Long.MAX_VALUE,
+                )
             whenever(newPipeExtractorResolver.resolveStream(any(), any(), any())).thenReturn(alternate)
             provider.preferFallback("someVideoId")
 
