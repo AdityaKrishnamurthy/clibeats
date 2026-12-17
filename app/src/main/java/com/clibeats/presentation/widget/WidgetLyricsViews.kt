@@ -8,6 +8,30 @@ import android.view.View
 import android.widget.RemoteViews
 import com.clibeats.R
 import com.clibeats.presentation.theme.CliBeatsThemeMode
+import kotlin.math.roundToInt
+
+private const val INLINE_LYRICS_MIN_HEIGHT_DP = 132
+private const val INLINE_LYRICS_FONT_SCALE_PADDING_DP = 28f
+
+private fun inlineLyricsMinHeightDp(context: Context): Int {
+    val extraFontScale = (context.resources.configuration.fontScale - 1f).coerceAtLeast(0f)
+    return (INLINE_LYRICS_MIN_HEIGHT_DP + extraFontScale * INLINE_LYRICS_FONT_SCALE_PADDING_DP).roundToInt()
+}
+
+internal fun bindMediumPreview(
+    context: Context,
+    views: RemoteViews,
+    snapshot: WidgetStateSnapshot,
+    colors: WidgetColors,
+    heightDp: Int,
+) {
+    // On short launchers the lyric takes the waveform slot, preserving metadata and controls.
+    val showWaveform =
+        !snapshot.trackId.isNullOrBlank() && snapshot.durationMs > 0L &&
+            (!snapshot.hasLyric || heightDp >= inlineLyricsMinHeightDp(context))
+    views.setViewVisibility(R.id.widget_waveform_row, if (showWaveform) View.VISIBLE else View.GONE)
+    bindLyricPreview(views, snapshot, colors)
+}
 
 internal fun lyricsToggleIntent(
     context: Context,
@@ -65,9 +89,8 @@ internal fun bindLyricPreview(
     views: RemoteViews,
     snapshot: WidgetStateSnapshot,
     colors: WidgetColors,
-    enoughHeight: Boolean,
 ) {
-    val visible = snapshot.hasLyric && enoughHeight
+    val visible = snapshot.hasLyric
     views.setViewVisibility(R.id.widget_lyric_preview, if (visible) View.VISIBLE else View.GONE)
     if (visible) views.setTextViewText(R.id.widget_lyric_preview, lyricText(snapshot, colors))
 }

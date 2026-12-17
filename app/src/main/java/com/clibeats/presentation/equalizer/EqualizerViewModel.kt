@@ -15,6 +15,7 @@ class EqualizerViewModel
     constructor(
         private val controller: EqualizerController,
     ) : ViewModel() {
+        val spectrum = controller.spectrum
         val state: StateFlow<EqualizerState> = controller.state
 
         fun setEnabled(enabled: Boolean) = controller.setEnabled(enabled)

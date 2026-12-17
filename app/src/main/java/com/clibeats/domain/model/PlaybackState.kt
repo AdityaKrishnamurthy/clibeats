@@ -23,4 +23,7 @@ data class PlaybackState(
     val fromRadio: Boolean = false,
     // Position of the playing song in the queue (-1 if none); the same song can be queued twice.
     val currentIndex: Int = -1,
-)
+    val bufferingToPlay: Boolean = false,
+) {
+    val showPause: Boolean get() = isPlaying || bufferingToPlay
+}

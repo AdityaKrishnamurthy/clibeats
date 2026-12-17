@@ -181,7 +181,7 @@ private fun PlayerBarHost(
     PlayerBar(
         trackTitle = playbackState.currentTrack?.title ?: "Not playing",
         artist = playbackState.currentTrack?.artist ?: "",
-        isPlaying = playbackState.isPlaying,
+        isPlaying = playbackState.showPause,
         positionMsProvider = { positionState.value },
         totalMs = trackDuration,
         artworkContent =

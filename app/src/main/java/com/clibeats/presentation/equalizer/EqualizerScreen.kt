@@ -14,11 +14,7 @@
 
 package com.clibeats.presentation.equalizer
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -53,8 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -73,9 +69,10 @@ import com.clibeats.presentation.component.TuiBlock
 import com.clibeats.presentation.component.TuiButton
 import com.clibeats.presentation.theme.CliBeatsTextSecondary
 import com.clibeats.presentation.theme.LocalAccentColor
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
-import kotlin.math.PI
-import kotlin.math.sin
+import kotlin.math.abs
 
 /** Full-screen terminal equalizer: response graph, live waveform, draggable bands and presets. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -90,6 +87,7 @@ fun EqualizerScreen(
     var panelMessage by remember { mutableStateOf<String?>(null) }
     var liveGains by remember { mutableStateOf(state.gainsDb) }
 
+    LaunchedEffect(viewModel) { viewModel.setEnabled(true) }
     LaunchedEffect(state.gainsDb) { liveGains = state.gainsDb }
 
     Column(
@@ -103,7 +101,7 @@ fun EqualizerScreen(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "[ < BACK ]",
+                text = "< Back",
                 style = MaterialTheme.typography.labelMedium,
                 color = accent,
                 modifier =
@@ -112,7 +110,7 @@ fun EqualizerScreen(
                         .padding(vertical = 8.dp, horizontal = 4.dp),
             )
             Text(
-                text = "> equalizer",
+                text = "Equalizer",
                 style = MaterialTheme.typography.titleMedium,
                 color = accent,
                 modifier = Modifier.padding(start = 12.dp).weight(1f),
@@ -128,22 +126,9 @@ fun EqualizerScreen(
             )
         }
 
-        TuiBlock(title = "Response", isActive = state.enabled) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ResponseGraph(
-                    gains = liveGains,
-                    isPlaying = state.enabled,
-                    accent = accent,
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("31 Hz", style = MaterialTheme.typography.labelSmall, color = CliBeatsTextSecondary)
-                    Text("EQ CURVE  ·  WAVEFORM", style = MaterialTheme.typography.labelSmall, color = accent)
-                    Text("16 kHz", style = MaterialTheme.typography.labelSmall, color = CliBeatsTextSecondary)
-                }
-            }
-        }
+        Spectrum(viewModel.spectrum, accent)
 
-        TuiBlock(title = "10-Band Equalizer", isActive = state.enabled) {
+        TuiBlock(title = "Bands (dB)", isActive = state.enabled) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -175,6 +160,7 @@ fun EqualizerScreen(
         TuiBlock(title = "Presets", isActive = state.enabled) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FlowRow(
+                    maxItemsInEachRow = 3,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -182,17 +168,13 @@ fun EqualizerScreen(
                         PresetChip(
                             preset = preset,
                             selected = state.preset == preset,
+                            modifier = Modifier.weight(1f),
                             onClick = {
                                 liveGains = preset.gains()
                                 viewModel.setPreset(preset)
                             },
                         )
                     }
-                    PresetChip(
-                        preset = EqualizerPreset.CUSTOM,
-                        selected = state.preset == EqualizerPreset.CUSTOM,
-                        onClick = {},
-                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -243,72 +225,41 @@ fun EqualizerScreen(
     }
 }
 
-/** The EQ curve over a soft grid, with a small animated waveform that moves only while the effect is on. */
+/** Animate in the draw phase. Let the bars settle when playback stops delivering PCM. */
 @Composable
-private fun ResponseGraph(
-    gains: List<Float>,
-    isPlaying: Boolean,
+private fun Spectrum(
+    spectrum: StateFlow<FloatArray>,
     accent: Color,
 ) {
-    val grid = MaterialTheme.colorScheme.outlineVariant
-    val wave = CliBeatsTextSecondary
-    val transition = rememberInfiniteTransition(label = "waveform")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(WAVE_PERIOD_MS, easing = LinearEasing), RepeatMode.Restart),
-        label = "phase",
-    )
-
-    Canvas(modifier = Modifier.fillMaxWidth().height(154.dp).padding(horizontal = 4.dp, vertical = 4.dp)) {
-        val left = 0f
-        val right = size.width
-        val top = 6.dp.toPx()
-        val bottom = size.height - 6.dp.toPx()
-        val center = (top + bottom) / 2f
-        val half = (bottom - top) / 2f
-
-        // Horizontal dB grid and the 0 dB line.
-        listOf(-12f, -6f, 0f, 6f, 12f).forEach { db ->
-            val y = center - (db / EQUALIZER_MAX_GAIN_DB) * half
-            drawLine(
-                color = if (db == 0f) accent.copy(alpha = 0.45f) else grid.copy(alpha = 0.35f),
-                start = Offset(left, y),
-                end = Offset(right, y),
-                strokeWidth = if (db == 0f) 1.2.dp.toPx() else 0.7.dp.toPx(),
-            )
+    val frame by spectrum.collectAsStateWithLifecycle()
+    var active by remember { mutableStateOf(false) }
+    LaunchedEffect(frame) {
+        active = true
+        delay(180)
+        active = false
+    }
+    val bars =
+        frame.map { level ->
+            animateFloatAsState(if (active) level else 0f, tween(if (active) 85 else 300), label = "level")
         }
-
-        // Live-looking waveform, scaled by the current curve.
-        val energy = (gains.maxOrNull() ?: 0f).coerceAtLeast(0f) / EQUALIZER_MAX_GAIN_DB
-        val amplitude = if (isPlaying) (8f + energy * 18f).dp.toPx() else 1.dp.toPx()
-        val wavePath = Path()
-        val steps = 96
-        repeat(steps + 1) { i ->
-            val x = left + (right - left) * i / steps
-            val envelope = sin(PI * i / steps).toFloat()
-            val y = center + sin(i * 0.55f + phase * 2.2f) * amplitude * envelope
-            if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
-        }
-        drawPath(wavePath, color = wave.copy(alpha = if (isPlaying) 0.55f else 0.18f), style = Stroke(1.dp.toPx()))
-
-        // The editable EQ curve.
-        val curve = Path()
-        gains.forEachIndexed { index, gain ->
-            val x = left + (right - left) * index / (gains.size - 1).coerceAtLeast(1)
-            val y = center - (gain / EQUALIZER_MAX_GAIN_DB) * half
-            if (index == 0) curve.moveTo(x, y) else curve.lineTo(x, y)
-        }
-        drawPath(curve, color = accent, style = Stroke(2.dp.toPx()))
-        gains.forEachIndexed { index, gain ->
-            val x = left + (right - left) * index / (gains.size - 1).coerceAtLeast(1)
-            val y = center - (gain / EQUALIZER_MAX_GAIN_DB) * half
-            drawRect(color = accent, topLeft = Offset(x - 2.5.dp.toPx(), y - 2.5.dp.toPx()), size = Size(5.dp.toPx(), 5.dp.toPx()))
+    Canvas(Modifier.fillMaxWidth().height(92.dp).padding(horizontal = 10.dp)) {
+        val step = size.width / bars.size
+        val segment = size.height / 18
+        bars.forEachIndexed { i, bar ->
+            val color = lerp(accent, Color.Cyan, 0.65f * i / bars.lastIndex)
+            val height = bar.value * 18
+            repeat(18) { row ->
+                val alpha = (height - row).coerceIn(if (row == 0) 0.35f else 0.06f, 1f)
+                drawRect(
+                    color.copy(alpha = alpha),
+                    Offset((i + 0.12f) * step, size.height - (row + 1) * segment),
+                    Size(step * 0.76f, segment * 0.76f),
+                )
+            }
         }
     }
 }
 
-/** A vertical fader that updates the sound while dragging and saves the band on release. */
 @Composable
 private fun BandSlider(
     frequencyHz: Int,
@@ -337,7 +288,7 @@ private fun BandSlider(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .height(148.dp)
+                    .height(128.dp)
                     .pointerInput(frequencyHz) {
                         val top = 7.dp.toPx()
                         val bottom = size.height - 7.dp.toPx()
@@ -403,7 +354,7 @@ private fun BandSlider(
             text = formatFrequencyShort(frequencyHz),
             style = MaterialTheme.typography.labelSmall,
             color = CliBeatsTextSecondary,
-            fontSize = 8.sp,
+            fontSize = 9.sp,
             maxLines = 1,
         )
     }
@@ -429,18 +380,21 @@ private fun StepButton(
 private fun PresetChip(
     preset: EqualizerPreset,
     selected: Boolean,
+    modifier: Modifier,
     onClick: () -> Unit,
 ) {
     val accent = LocalAccentColor.current
     Text(
-        text = "[ ${preset.label} ]",
+        text = preset.label,
+        textAlign = TextAlign.Center,
         style = MaterialTheme.typography.labelSmall,
         color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier =
-            Modifier
+            modifier
+                .background(accent.copy(alpha = if (selected) 0.14f else 0f))
                 .border(1.dp, if (selected) accent else MaterialTheme.colorScheme.outlineVariant)
-                .clickable(enabled = preset != EqualizerPreset.CUSTOM, role = Role.RadioButton, onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .clickable(role = Role.RadioButton, onClick = onClick)
+                .padding(horizontal = 4.dp, vertical = 12.dp),
     )
 }
 
@@ -450,16 +404,16 @@ private fun gainAtY(
     bottomPx: Float,
 ): Float {
     val fraction = ((y - topPx) / (bottomPx - topPx)).coerceIn(0f, 1f)
-    return EQUALIZER_MAX_GAIN_DB - fraction * (EQUALIZER_MAX_GAIN_DB - EQUALIZER_MIN_GAIN_DB)
+    val gain = EQUALIZER_MAX_GAIN_DB - fraction * (EQUALIZER_MAX_GAIN_DB - EQUALIZER_MIN_GAIN_DB)
+    return if (abs(gain) < 0.5f) 0f else gain
 }
 
 private fun formatFrequency(hz: Int): String = if (hz >= 1_000) "${hz / 1_000} kHz" else "$hz Hz"
 
 private fun formatFrequencyShort(hz: Int): String = if (hz >= 1_000) "${hz / 1_000}k" else "$hz"
 
-private fun formatGainShort(db: Float): String = String.format(Locale.US, "%+.0f", db)
+private fun formatGainShort(db: Float): String = if (abs(db) < 0.5f) "0" else String.format(Locale.US, "%+.0f", db)
 
 private fun formatDb(db: Float): String = String.format(Locale.US, "%+.1f dB", db)
 
 private const val PREAMP_STEP_DB = 0.5f
-private const val WAVE_PERIOD_MS = 1400

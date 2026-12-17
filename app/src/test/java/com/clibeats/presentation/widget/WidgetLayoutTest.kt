@@ -67,14 +67,7 @@ class WidgetLayoutTest {
                 positionMs = 60_000,
             )
         val density = paparazzi.context.resources.displayMetrics.density
-        val layouts =
-            listOf(
-                Triple(R.layout.widget_clibeats_mini, 110, 56),
-                Triple(R.layout.widget_clibeats_small, 110, 112),
-                Triple(R.layout.widget_clibeats_compact, 250, 64),
-                Triple(R.layout.widget_clibeats_medium, 250, 112),
-                Triple(R.layout.widget_clibeats_large, 310, 190),
-            )
+        val layouts = widgetSizes()
         for ((layout, width, height) in layouts) {
             val view = paparazzi.inflate<View>(layout)
             if (layout == R.layout.widget_clibeats_mini) {
@@ -122,6 +115,15 @@ class WidgetLayoutTest {
             }
         }
     }
+
+    private fun widgetSizes() =
+        listOf(
+            Triple(R.layout.widget_clibeats_mini, 110, 56),
+            Triple(R.layout.widget_clibeats_small, 110, 112),
+            Triple(R.layout.widget_clibeats_compact, 250, 64),
+            Triple(R.layout.widget_clibeats_medium, 250, 112),
+            Triple(R.layout.widget_clibeats_large, 310, 190),
+        )
 
     @Test
     fun `wide lyrics layout reserves a square cover and fits its lines in the cell`() {
@@ -205,6 +207,10 @@ class WidgetLayoutTest {
         val title = view.findViewById<TextView>(R.id.widget_title)
         val artist = view.findViewById<TextView>(R.id.widget_artist)
         val waveformRow = view.findViewById<View>(R.id.widget_waveform_row)
+        val preview = view.findViewById<TextView>(R.id.widget_lyric_preview)
+        preview.text = "The line being sung"
+        preview.visibility = View.VISIBLE
+        waveformRow.visibility = View.GONE
         title.text = "We'll Meet Again"
         artist.text = "TheFatRat & Laura Brehm"
         val width = (320 * density).roundToInt()
@@ -217,7 +223,10 @@ class WidgetLayoutTest {
         assertThat(title.layout.height).isAtMost(title.height)
         assertThat(artist.layout.height).isAtMost(artist.height)
         assertThat(artist.bottom).isAtMost((artist.parent as View).height)
-        assertThat((lyricsParent(title)).bottom).isAtMost(waveformRow.top)
+        assertThat((lyricsParent(title)).bottom).isAtMost(preview.top)
+        assertThat(preview.layout.height).isAtMost(preview.height)
+        val transport = view.findViewById<View>(R.id.widget_btn_like).parent as View
+        assertThat(transport.bottom).isAtMost(height)
     }
 
     private fun lyricsParent(view: View): View = (view.parent as View).parent as View

@@ -35,6 +35,7 @@ class EqualizerController
     ) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         private val _state = MutableStateFlow(EqualizerState())
+        val spectrum = processor.spectrum
         val state: StateFlow<EqualizerState> = _state.asStateFlow()
 
         init {

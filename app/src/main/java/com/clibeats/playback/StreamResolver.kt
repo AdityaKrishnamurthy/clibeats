@@ -95,6 +95,13 @@ class StreamResolver
             mediaCaches.get().rememberBitrate(TrackUriResolver.placeholderUri(track).toString(), bitrate)
         }
 
+        fun preferFallback(
+            providerId: String,
+            trackId: String,
+        ) {
+            (providerRegistry.getProvider(providerId) as? YouTubeMusicProvider)?.preferFallback(trackId)
+        }
+
         /** Drops any cached URL so the next resolve hits the provider (used after HTTP 403). */
         fun invalidate(
             providerId: String,
