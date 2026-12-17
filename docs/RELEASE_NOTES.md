@@ -1,3 +1,26 @@
+# CLIBeats v2.13.3 — Release Notes
+
+**Android 8.0+ (API 26+)** · **Download** `CLIBeats-v2.13.3.apk` · **Verify** `SHA256SUMS.txt`
+
+Playback reliability fixes, cleaner Equalizer controls with a live spectrum, and layout polish across devices.
+
+## Playback & UI
+
+- **Reliable playback & play/pause state:** Fixed stream fallback retry handling and prevented the play button from appearing paused while audio is still buffering.
+- **Single-line `[ LOCAL ]` badge:** Kept the `[ LOCAL ]` badge on one line on narrower screens.
+- **Volume pointer:** Shortened the volume slider thumb/pointer to a cleaner proportion.
+
+## Equalizer
+
+- **Auto-enable on open:** Opening the Equalizer screen now enables the equalizer by default.
+- **Cleaner layout & live spectrum:** Streamlined the equalizer layout (even preset rows, centered zero labels, larger tap targets) and added a smooth post-EQ spectrum visualizer that reacts to the playing track and band gain changes.
+
+## Home-screen widgets
+
+- **Inline lyrics on shorter 4×2 cells:** Adjusted the medium-card inline lyric height threshold so lyrics appear cleanly on more launchers without needing to toggle lyrics mode.
+
+---
+
 # CLIBeats v2.13.2 — Release Notes
 
 **Android 8.0+ (API 26+)** · **Download** `CLIBeats-v2.13.2.apk` · **Verify** `SHA256SUMS.txt`
