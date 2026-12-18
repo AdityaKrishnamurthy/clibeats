@@ -32,6 +32,24 @@ internal fun resolveSize(
     }
 }
 
+private const val KVAESITSO_HOST_PADDING_DP = 16f
+private const val MIN_KVAESITSO_WIDTH_DP = 110f
+private const val MIN_KVAESITSO_HEIGHT_DP = 48f
+
+internal fun adjustSizeForHost(
+    size: SizeF,
+    kvaesitso: Boolean,
+): SizeF =
+    if (!kvaesitso) {
+        size
+    } else {
+        // Kvaesitso pads AppWidgetHostView by 8dp on all sides while reporting the unpadded outer size.
+        SizeF(
+            (size.width - KVAESITSO_HOST_PADDING_DP).coerceAtLeast(MIN_KVAESITSO_WIDTH_DP),
+            (size.height - KVAESITSO_HOST_PADDING_DP).coerceAtLeast(MIN_KVAESITSO_HEIGHT_DP),
+        )
+    }
+
 internal fun widgetLayout(
     bucket: WidgetSizeBucket,
     lyricsOnly: Boolean,

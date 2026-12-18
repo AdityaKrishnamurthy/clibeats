@@ -12,6 +12,9 @@
     <string name="widget_compact_desc">Slim playback controls and track details</string>
     <string name="widget_large_label">CLIBeats · Large (4×3)</string>
     <string name="widget_large_desc">Playback controls, waveform, synced lyrics and Up Next</string>
+    <string name="widget_kvaesitso_label">CLIBeats · Kvaesitso</string>
+    <string name="widget_kvaesitso_compact_label">CLIBeats · Kvaesitso Compact</string>
+    <string name="widget_kvaesitso_large_label">CLIBeats · Kvaesitso Large</string>
     <string name="widget_show_lyrics">Expand lyrics</string>
     <string name="widget_show_player">Return to player controls</string>
     <string name="widget_loading_lyrics">Loading lyrics…</string>
