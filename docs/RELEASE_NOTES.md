@@ -1,3 +1,15 @@
+# CLIBeats v2.13.4 — Release Notes
+
+**Android 8.0+ (API 26+)** · **Download** `CLIBeats-v2.13.4.apk` · **Verify** `SHA256SUMS.txt`
+
+Dedicated full-width widgets tailored for Kvaesitso Launcher, keeping the standard grid-launcher widgets unchanged.
+
+## Home-screen widgets
+
+- **Kvaesitso widgets:** Added `CLIBeats · Kvaesitso`, `CLIBeats · Kvaesitso Compact`, and `CLIBeats · Kvaesitso Large` sized for Kvaesitso's full-width card layout and adjusted for its `8dp` host padding so artwork, waveform, lyrics, and controls fit without clipping or side gaps.
+
+---
+
 # CLIBeats v2.13.3 — Release Notes
 
 **Android 8.0+ (API 26+)** · **Download** `CLIBeats-v2.13.3.apk` · **Verify** `SHA256SUMS.txt`
