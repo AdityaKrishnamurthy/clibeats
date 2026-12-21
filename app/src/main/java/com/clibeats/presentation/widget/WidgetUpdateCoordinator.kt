@@ -296,7 +296,7 @@ class WidgetUpdateCoordinator
             hasLyricsWidget.value =
                 CliBeatsWidgetComponents.all(context).any { component ->
                     manager.getAppWidgetIds(component).any { id ->
-                        CliBeatsWidgetRenderer.showsLyrics(context, manager.getAppWidgetOptions(id))
+                        CliBeatsWidgetRenderer.showsLyrics(context, manager.getAppWidgetOptions(id), id)
                     }
                 }
         }

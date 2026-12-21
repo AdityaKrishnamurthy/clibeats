@@ -1,5 +1,6 @@
 package com.clibeats.presentation.widget
 
+import android.util.SizeF
 import com.clibeats.domain.model.WidgetStyle
 import com.clibeats.presentation.player.waveformFor
 import com.clibeats.presentation.theme.CliBeatsThemeMode
@@ -83,6 +84,29 @@ class WidgetRenderKeyTest {
         assertThat(CliBeatsWidgetRenderer.resolveBucket(250, 64)).isEqualTo(WidgetSizeBucket.COMPACT_BAR)
         assertThat(CliBeatsWidgetRenderer.resolveBucket(250, 130)).isEqualTo(WidgetSizeBucket.MEDIUM_CARD)
         assertThat(CliBeatsWidgetRenderer.resolveBucket(250, 190)).isEqualTo(WidgetSizeBucket.LARGE_CARD)
+    }
+
+    @Test
+    fun `adjustSizeForHost subtracts Kvaesitso 8dp padding only for Kvaesitso widgets`() {
+        val outer = SizeF(396f, 204f)
+        val standard = adjustSizeForHost(outer, kvaesitso = false)
+        assertThat(standard.width).isEqualTo(396f)
+        assertThat(standard.height).isEqualTo(204f)
+
+        val kvaesitsoLarge = adjustSizeForHost(outer, kvaesitso = true)
+        assertThat(kvaesitsoLarge.width).isEqualTo(380f)
+        assertThat(kvaesitsoLarge.height).isEqualTo(188f)
+        assertThat(CliBeatsWidgetRenderer.resolveBucket(380, 188)).isEqualTo(WidgetSizeBucket.LARGE_CARD)
+
+        val kvaesitsoMedium = adjustSizeForHost(SizeF(396f, 140f), kvaesitso = true)
+        assertThat(kvaesitsoMedium.width).isEqualTo(380f)
+        assertThat(kvaesitsoMedium.height).isEqualTo(124f)
+        assertThat(CliBeatsWidgetRenderer.resolveBucket(380, 124)).isEqualTo(WidgetSizeBucket.MEDIUM_CARD)
+
+        val kvaesitsoCompact = adjustSizeForHost(SizeF(396f, 68f), kvaesitso = true)
+        assertThat(kvaesitsoCompact.width).isEqualTo(380f)
+        assertThat(kvaesitsoCompact.height).isEqualTo(52f)
+        assertThat(CliBeatsWidgetRenderer.resolveBucket(380, 52)).isEqualTo(WidgetSizeBucket.COMPACT_BAR)
     }
 
     @Test

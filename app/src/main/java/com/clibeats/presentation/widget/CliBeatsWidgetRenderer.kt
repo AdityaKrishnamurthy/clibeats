@@ -3,6 +3,7 @@
 package com.clibeats.presentation.widget
 
 import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -141,8 +142,13 @@ object CliBeatsWidgetRenderer {
     internal fun showsLyrics(
         context: Context,
         options: Bundle,
+        widgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
     ): Boolean {
-        val size = resolveSize(context, options)
+        val size =
+            adjustSizeForHost(
+                resolveSize(context, options),
+                CliBeatsWidgetComponents.isKvaesitso(context, widgetId),
+            )
         return resolveBucket(size.width.roundToInt(), size.height.roundToInt()).supportsLyrics
     }
 
@@ -165,7 +171,11 @@ internal fun placementFor(
     widgetId: Int,
 ): WidgetPlacement =
     WidgetPlacement(
-        size = resolveSize(context, options),
+        size =
+            adjustSizeForHost(
+                resolveSize(context, options),
+                CliBeatsWidgetComponents.isKvaesitso(context, widgetId),
+            ),
         widgetId = widgetId,
         focused = options?.getBoolean(CliBeatsWidgetProvider.OPTION_LYRICS_FOCUSED) == true,
     )

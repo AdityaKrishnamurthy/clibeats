@@ -166,6 +166,42 @@
                 android:resource="@xml/clibeats_widget_large_info" />
         </receiver>
 
+        <receiver
+            android:name=".presentation.widget.CliBeatsKvaesitsoWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_kvaesitso_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/clibeats_widget_kvaesitso_info" />
+        </receiver>
+
+        <receiver
+            android:name=".presentation.widget.CliBeatsKvaesitsoCompactWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_kvaesitso_compact_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/clibeats_widget_kvaesitso_compact_info" />
+        </receiver>
+
+        <receiver
+            android:name=".presentation.widget.CliBeatsKvaesitsoLargeWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_kvaesitso_large_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/clibeats_widget_kvaesitso_large_info" />
+        </receiver>
+
         <!-- Media buttons / resume card restart playback through PlaybackService. -->
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
