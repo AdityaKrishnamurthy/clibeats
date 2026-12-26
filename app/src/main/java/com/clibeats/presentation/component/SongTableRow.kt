@@ -33,8 +33,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -95,6 +97,7 @@ fun SongTableRow(
     status: String? = null,
 ) {
     val accent = LocalAccentColor.current
+    val haptic = LocalHapticFeedback.current
     val semanticsDescription = songRowSemantics(trackTitle, artist, isNowPlaying, selected, status)
     val rowHeight = if (large) LARGE_ROW_DP.dp else 48.dp
     val rowBackground = when {
@@ -150,120 +153,128 @@ fun SongTableRow(
                     alpha = if (dimmed) DIMMED_ALPHA else 1f
                 },
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(rowHeight)
-                    .background(rowBackground)
-                    .semantics {
-                        contentDescription = semanticsDescription
-                        if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions
-                    }
-                    .combinedClickable(
-                        onClickLabel = "Play",
-                        onLongClickLabel = if (onLongPress != null) "More options" else null,
-                        onLongClick = onLongPress,
-                        onClick = onClick,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // ── Now-playing left accent bar (2dp) ─────────────────────────
-                if (isNowPlaying) {
-                    Box(
-                        modifier = Modifier
-                            .width(2.dp)
-                            .height(rowHeight)
-                            .background(accent),
-                    )
-                } else {
-                    Spacer(modifier = Modifier.width(2.dp))
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                if (selected != null) {
-                    Text(
-                        text = if (selected) "[x]" else "[ ]",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) accent else CliBeatsTextSecondary,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                }
-
-                leading?.invoke()
-
-                // ── Track index or artwork ─────────────────────────────────────
-                if (artworkContent != null) {
-                    Box(
-                        modifier = Modifier.size(if (large) LARGE_ART_DP.dp else 32.dp),
-                    ) {
-                        artworkContent()
-                    }
-                } else {
-                    // Index number fallback when no artwork
-                    Text(
-                        text = index?.toString() ?: "–",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CliBeatsTextDisabled,
-                        modifier = Modifier.width(24.dp),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // ── Track title + artist (fills remaining space) ──────────────
-                Column(
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isNowPlaying) {
-                            Text(
-                                text = "▶ ",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accent,
-                            )
+            FastLongPress {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(rowHeight)
+                        .background(rowBackground)
+                        .semantics {
+                            contentDescription = semanticsDescription
+                            if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions
                         }
-                        if (isDownloaded) {
+                        .combinedClickable(
+                            onClickLabel = "Play",
+                            onLongClickLabel = if (onLongPress != null) "More options" else null,
+                            onLongClick =
+                                onLongPress?.let { callback ->
+                                    {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        callback()
+                                    }
+                                },
+                            onClick = onClick,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // ── Now-playing left accent bar (2dp) ─────────────────────────
+                    if (isNowPlaying) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.dp)
+                                .height(rowHeight)
+                                .background(accent),
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.width(2.dp))
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    if (selected != null) {
+                        Text(
+                            text = if (selected) "[x]" else "[ ]",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) accent else CliBeatsTextSecondary,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                    }
+
+                    leading?.invoke()
+
+                    // ── Track index or artwork ─────────────────────────────────────
+                    if (artworkContent != null) {
+                        Box(
+                            modifier = Modifier.size(if (large) LARGE_ART_DP.dp else 32.dp),
+                        ) {
+                            artworkContent()
+                        }
+                    } else {
+                        // Index number fallback when no artwork
+                        Text(
+                            text = index?.toString() ?: "–",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = CliBeatsTextDisabled,
+                            modifier = Modifier.width(24.dp),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // ── Track title + artist (fills remaining space) ──────────────
+                    Column(
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isNowPlaying) {
+                                Text(
+                                    text = "▶ ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accent,
+                                )
+                            }
+                            if (isDownloaded) {
+                                Text(
+                                    text = "[↓] ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accent,
+                                )
+                            }
                             Text(
-                                text = "[↓] ",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accent,
+                                text = trackTitle,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (isNowPlaying) accent else CliBeatsTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                         }
                         Text(
-                            text = trackTitle,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (isNowPlaying) accent else CliBeatsTextPrimary,
+                            text = artist,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = CliBeatsTextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
                         )
                     }
-                    Text(
-                        text = artist,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CliBeatsTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
 
-                // ── Duration (end-aligned, tabular) ───────────────────────────
-                (status ?: duration)?.let { trailingLabel ->
-                    Text(
-                        text = trailingLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (status != null) accent else CliBeatsTextSecondary,
-                        modifier = Modifier.padding(end = if (actions == null) 16.dp else 8.dp),
-                    )
-                }
+                    // ── Duration (end-aligned, tabular) ───────────────────────────
+                    (status ?: duration)?.let { trailingLabel ->
+                        Text(
+                            text = trailingLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (status != null) accent else CliBeatsTextSecondary,
+                            modifier = Modifier.padding(end = if (actions == null) 16.dp else 8.dp),
+                        )
+                    }
 
-                actions?.let {
-                    Box(modifier = Modifier.padding(end = 8.dp)) {
-                        it()
+                    actions?.let {
+                        Box(modifier = Modifier.padding(end = 8.dp)) {
+                            it()
+                        }
                     }
                 }
             }

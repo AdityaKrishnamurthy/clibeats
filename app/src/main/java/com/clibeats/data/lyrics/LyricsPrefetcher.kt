@@ -2,14 +2,19 @@
 
 package com.clibeats.data.lyrics
 
+import android.content.Context
+import android.os.PowerManager
 import com.clibeats.data.lyrics.online.OnlineLyricsRepository
+import com.clibeats.data.preferences.AppPreferences
 import com.clibeats.domain.repository.PlaybackRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -28,9 +33,13 @@ class LyricsPrefetcher
         private val playbackRepository: PlaybackRepository,
         private val onlineLyrics: OnlineLyricsRepository,
         private val localLyrics: LocalLyricsRepository,
+        @ApplicationContext private val context: Context,
+        private val appPreferences: AppPreferences? = null,
     ) {
         private val started = AtomicBoolean(false)
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val powerManager: PowerManager? =
+            context.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
         /** Starts following the playing song (once; later calls do nothing). */
         fun start() {
@@ -41,7 +50,12 @@ class LyricsPrefetcher
                     .distinctUntilChanged { a, b -> a?.id == b?.id }
                     .collectLatest { track ->
                         track ?: return@collectLatest
+                        // Don't wake the network radio to prefetch lyrics while screen is off or Battery Saver is on.
+                        if (powerManager?.isInteractive == false) return@collectLatest
+                        if (appPreferences?.batterySaver?.first() == true) return@collectLatest
                         delay(SETTLE_MS)
+                        if (powerManager?.isInteractive == false) return@collectLatest
+                        if (appPreferences?.batterySaver?.first() == true) return@collectLatest
                         runCatching {
                             if (track.providerId == LOCAL_PROVIDER) {
                                 localLyrics.lyricsFor(track)

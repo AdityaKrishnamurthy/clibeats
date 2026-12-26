@@ -10,6 +10,8 @@ data class PlayerRequest(
     val context: InnerTubeContext,
     val videoId: String,
     val playbackContext: PlaybackContext? = null,
+    val contentCheckOk: Boolean = true,
+    val racyCheckOk: Boolean = true,
 ) {
     companion object {
         fun forClient(

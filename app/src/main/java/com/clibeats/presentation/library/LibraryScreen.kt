@@ -45,7 +45,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clibeats.domain.model.Track
 import com.clibeats.presentation.component.AddToPlaylistDialog
-import com.clibeats.presentation.component.CliConfirmDialog
 import com.clibeats.presentation.component.SongActionsSheet
 import com.clibeats.presentation.component.SongTableHeader
 import com.clibeats.presentation.component.SongTableRow
@@ -111,23 +110,10 @@ fun LibraryScreen(
     val artistSort by viewModel.artistSort.collectAsStateWithLifecycle()
     val albumSort by viewModel.albumSort.collectAsStateWithLifecycle()
     val groupView by viewModel.groupView.collectAsStateWithLifecycle()
-    val selectedTabIndex by viewModel.tab.collectAsStateWithLifecycle()
-    // Android back on Artists / Albums goes to Tracks first (an open artist / album has its own back).
-    BackHandler(enabled = selectedTabIndex != LibraryViewModel.TAB_TRACKS) { viewModel.stepBack() }
+    val sourceFilter by viewModel.sourceFilter.collectAsStateWithLifecycle()
     var addToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
     addToPlaylistTrack?.let { track ->
         SongActionsSheet(track = track, onDismiss = { addToPlaylistTrack = null })
-    }
-    val tabs = listOf("Tracks", "Artists", "Albums")
-    var confirmClearHistory by remember { mutableStateOf(false) }
-    if (confirmClearHistory) {
-        CliConfirmDialog(
-            command = "clear --history",
-            message = "Clear the songs you've played online from this list? Favorites and playlists aren't touched.",
-            confirmLabel = "Clear",
-            onConfirm = viewModel::clearPlayedHistory,
-            onDismiss = { confirmClearHistory = false },
-        )
     }
 
     Column(
@@ -138,31 +124,33 @@ fun LibraryScreen(
                 .padding(12.dp),
     ) {
         LibraryModeToggle(mode = mode, onSelect = viewModel::setMode)
-        if (mode == LibraryMode.ONLINE && state is LibraryUiState.Success) {
-            Text(
-                text = "[ CLEAR ]",
-                style = MaterialTheme.typography.labelMedium,
-                color = CliBeatsTextSecondary,
-                modifier =
-                    Modifier
-                        .align(Alignment.End)
-                        .clickable(role = Role.Button) { confirmClearHistory = true }
-                        .padding(8.dp),
-            )
-        } else {
-            Spacer(modifier = Modifier.height(8.dp))
-        }
+        Spacer(modifier = Modifier.height(8.dp))
 
-        val trackCount = (state as? LibraryUiState.Success)?.tracks?.size ?: 0
-        val modeLabel =
-            if (mode == LibraryMode.ONLINE) {
-                "Online · played"
-            } else {
-                "Local · $trackCount ${if (trackCount == 1) "track" else "tracks"}"
+        val success = state as? LibraryUiState.Success
+        val sectionTitle =
+            when (mode) {
+                LibraryMode.TRACKS -> {
+                    val count = success?.tracks?.size ?: 0
+                    "Tracks · $count ${if (count == 1) "song" else "songs"}"
+                }
+                LibraryMode.ARTISTS -> {
+                    val count = success?.artists?.size ?: 0
+                    "Artists · $count"
+                }
+                LibraryMode.ALBUMS -> {
+                    val count = success?.albums?.size ?: 0
+                    "Albums · $count"
+                }
+                LibraryMode.PLAYLISTS -> "Playlists"
             }
-        val titleText = "Library — $modeLabel (${tabs[selectedTabIndex]})"
+        val sourceSuffix =
+            when (sourceFilter) {
+                LibrarySourceFilter.ALL -> "All sources"
+                LibrarySourceFilter.ONLINE -> "Online"
+                LibrarySourceFilter.LOCAL -> "Local"
+            }
         TuiBlock(
-            title = titleText,
+            title = "Library — $sectionTitle ($sourceSuffix)",
             isActive = true,
             modifier = Modifier.weight(1f),
         ) {
@@ -174,9 +162,9 @@ fun LibraryScreen(
                             .padding(bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    tabs.forEachIndexed { index, title ->
-                        val selected = selectedTabIndex == index
-                        val label = if (selected) "[● ${title.uppercase()}]" else "[ ${title.uppercase()} ]"
+                    LibrarySourceFilter.entries.forEach { option ->
+                        val selected = sourceFilter == option
+                        val label = if (selected) "[● ${option.label}]" else "[ ${option.label} ]"
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelSmall,
@@ -186,8 +174,9 @@ fun LibraryScreen(
                             modifier =
                                 Modifier
                                     .weight(1f)
+                                    .semantics { this.selected = selected }
                                     .border(1.dp, if (selected) CliBeatsAccent else CliBeatsDivider)
-                                    .clickable(role = Role.Tab) { viewModel.setTab(index) }
+                                    .clickable(role = Role.Tab) { viewModel.setSourceFilter(option) }
                                     .padding(vertical = 8.dp),
                         )
                     }
@@ -211,9 +200,10 @@ fun LibraryScreen(
                             Text(
                                 text =
                                     when {
-                                        mode == LibraryMode.ONLINE -> NOTHING_PLAYED
-                                        !localFolderChosen -> NO_FOLDER
-                                        else -> NO_FILES
+                                        sourceFilter == LibrarySourceFilter.ONLINE -> NOTHING_PLAYED
+                                        sourceFilter == LibrarySourceFilter.LOCAL && !localFolderChosen -> NO_FOLDER
+                                        sourceFilter == LibrarySourceFilter.LOCAL -> NO_FILES
+                                        else -> NOTHING_IN_LIBRARY
                                     },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = CliBeatsTextSecondary,
@@ -223,8 +213,8 @@ fun LibraryScreen(
                     }
 
                     is LibraryUiState.Success -> {
-                        when (selectedTabIndex) {
-                            0 ->
+                        when (mode) {
+                            LibraryMode.TRACKS ->
                                 TracksList(
                                     tracks = currentState.tracks,
                                     listState = tracksListState,
@@ -237,7 +227,7 @@ fun LibraryScreen(
                                     onSwipeLeft = trackActions::swipeLeft,
                                     onLongPress = { addToPlaylistTrack = it },
                                 )
-                            1 ->
+                            LibraryMode.ARTISTS ->
                                 GroupBrowser(
                                     entries =
                                         currentState.artists.map { artist ->
@@ -253,7 +243,7 @@ fun LibraryScreen(
                                     onSortChange = viewModel::setArtistSort,
                                     gridState = artistsGridState,
                                 )
-                            2 ->
+                            LibraryMode.ALBUMS ->
                                 GroupBrowser(
                                     entries =
                                         currentState.albums.map { album ->
@@ -269,6 +259,7 @@ fun LibraryScreen(
                                     onSortChange = viewModel::setAlbumSort,
                                     gridState = albumsGridState,
                                 )
+                            LibraryMode.PLAYLISTS -> Unit
                         }
                     }
                 }
@@ -311,6 +302,7 @@ private fun TracksList(
     }
 }
 
+private const val NOTHING_IN_LIBRARY = "> No songs yet. Play music online or add a local folder in Settings."
 private const val NOTHING_PLAYED = "> Nothing played yet. Songs you play show up here."
 private const val NO_FOLDER = "> No local folder. Settings → Local Music → Choose folder"
 private const val NO_FILES = "> No audio files found. Settings → Local Music → Rescan"
@@ -321,13 +313,19 @@ private fun LibraryModeToggle(
     mode: LibraryMode,
     onSelect: (LibraryMode) -> Unit,
 ) {
-    // Equal-width segments, matching the Online / Local switch on Home and Search.
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         LibraryMode.entries.forEach { option ->
             val selected = option == mode
+            val label =
+                when (option) {
+                    LibraryMode.PLAYLISTS -> "LISTS"
+                    LibraryMode.TRACKS -> "TRACKS"
+                    LibraryMode.ARTISTS -> "ARTISTS"
+                    LibraryMode.ALBUMS -> "ALBUMS"
+                }
             Text(
-                text = if (selected) "[● ${option.name}]" else "[ ${option.name} ]",
-                style = MaterialTheme.typography.labelMedium,
+                text = if (selected) "[● $label]" else "[$label]",
+                style = MaterialTheme.typography.labelSmall,
                 color = if (selected) CliBeatsAccent else CliBeatsTextSecondary,
                 maxLines = 1,
                 textAlign = TextAlign.Center,
@@ -337,7 +335,7 @@ private fun LibraryModeToggle(
                         .semantics { this.selected = selected }
                         .border(1.dp, if (selected) CliBeatsAccent else CliBeatsDivider)
                         .clickable(role = Role.Tab) { onSelect(option) }
-                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                        .padding(horizontal = 2.dp, vertical = 10.dp),
             )
         }
     }

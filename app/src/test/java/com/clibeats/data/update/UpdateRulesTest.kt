@@ -53,6 +53,25 @@ class UpdateRulesTest {
     }
 
     @Test
+    fun `apk file names and download titles parse versions and identify leftovers`() {
+        assertThat(UpdateApkCleaner.versionFromApkName("CLIBeats-v2.14.0.apk")).isEqualTo("2.14.0")
+        assertThat(UpdateApkCleaner.versionFromApkName("CLIBeats-v2.14.0 (1).apk")).isEqualTo("2.14.0")
+        assertThat(UpdateApkCleaner.versionFromApkName("CLIBeats-v2.13.4-1.apk")).isEqualTo("2.13.4")
+        assertThat(UpdateApkCleaner.versionFromApkName("clibeats_2.14.0.apk")).isEqualTo("2.14.0")
+        assertThat(UpdateApkCleaner.versionFromApkName("other-app-v2.14.0.apk")).isNull()
+        assertThat(UpdateApkCleaner.versionFromApkName("clibeats-backup-26122026.json")).isNull()
+
+        assertThat(UpdateApkCleaner.versionFromDownloadTitle("CLIBeats v2.14.0")).isEqualTo("2.14.0")
+        assertThat(UpdateApkCleaner.versionFromDownloadTitle("Other App v2.14.0")).isNull()
+
+        assertThat(UpdateApkCleaner.shouldPurgeApkFile("CLIBeats-v2.14.0.apk", "2.14.0")).isTrue()
+        assertThat(UpdateApkCleaner.shouldPurgeApkFile("CLIBeats-v2.13.4 (1).apk", "2.14.0")).isTrue()
+        assertThat(UpdateApkCleaner.shouldPurgeApkFile("CLIBeats-v2.15.0.apk", "2.14.0")).isFalse()
+        assertThat(UpdateApkCleaner.shouldPurgeApkFile("CLIBeats-v2.15.0.apk", "2.14.0", removeAll = true)).isTrue()
+        assertThat(UpdateApkCleaner.shouldPurgeApkFile("random.apk", "2.14.0", removeAll = true)).isFalse()
+    }
+
+    @Test
     fun `later snoozes until the stored time`() {
         assertThat(UpdateRules.isSnoozed(now = 100, snoozeUntil = 200)).isTrue()
         assertThat(UpdateRules.isSnoozed(now = 200, snoozeUntil = 200)).isFalse()

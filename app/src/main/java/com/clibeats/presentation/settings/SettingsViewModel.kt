@@ -49,6 +49,7 @@ class SettingsViewModel
         private val downloadManager: TrackDownloadManager? = null,
         private val onlineLyrics: com.clibeats.data.lyrics.online.OnlineLyricsRepository? = null,
         private val storageInspector: com.clibeats.data.cache.AppStorageInspector? = null,
+        private val playbackDndController: com.clibeats.playback.PlaybackDndController? = null,
     ) : ViewModel() {
         private val _appStorage = MutableStateFlow<com.clibeats.data.cache.AppStorage?>(null)
 
@@ -205,6 +206,31 @@ class SettingsViewModel
 
         fun setAutomix(on: Boolean) {
             viewModelScope.launch { appPreferences.setAutomix(on) }
+        }
+
+        val playbackDnd: StateFlow<Boolean> =
+            appPreferences.playbackDnd.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+        fun setPlaybackDnd(on: Boolean) {
+            viewModelScope.launch {
+                appPreferences.setPlaybackDnd(on)
+                playbackDndController?.sync()
+            }
+        }
+
+        val batterySaver: StateFlow<Boolean> =
+            appPreferences.batterySaver.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+        fun setBatterySaver(on: Boolean) {
+            viewModelScope.launch { appPreferences.setBatterySaver(on) }
+        }
+
+        fun hasDndPolicyAccess(): Boolean = playbackDndController?.hasPolicyAccess() ?: false
+
+        fun dndPolicyAccessIntent(): android.content.Intent? = playbackDndController?.policyAccessIntent()
+
+        fun syncPlaybackDnd() {
+            playbackDndController?.sync()
         }
 
         val localMusicFolders: StateFlow<List<String>> =

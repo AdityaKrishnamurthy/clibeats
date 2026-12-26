@@ -75,6 +75,12 @@ class PlaybackService : MediaLibraryService() {
     /** Kept alive by the service so Automix follows the player while music plays. */
     @Inject lateinit var automixController: com.clibeats.playback.AutomixController
 
+    /** Enables hardware DSP audio offload whenever EQ and Automix are both off. */
+    @Inject lateinit var audioOffloadController: com.clibeats.playback.AudioOffloadController
+
+    /** Silences notification sounds (WhatsApp etc.) while playing without blocking calls. */
+    @Inject lateinit var playbackDndController: com.clibeats.playback.PlaybackDndController
+
     /** Whether the playing song is in Favorites; drives the heart on the notification. */
     @Volatile private var currentLiked = false
 
@@ -200,10 +206,14 @@ class PlaybackService : MediaLibraryService() {
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
         Log.i(TAG, "taskRemoved playing=${player.isPlaying} items=${player.mediaItemCount}")
-        if (player.mediaItemCount == 0) stopSelf()
+        if (!player.isPlaying || player.mediaItemCount == 0) {
+            playbackDndController.deactivate()
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
+        playbackDndController.deactivate()
         scope.cancel()
         player.removeListener(repeatListener)
         // The ExoPlayer is a DI singleton owned by the app (PlayerAdapter), not by this service:

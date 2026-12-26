@@ -4,6 +4,9 @@
     <string name="widget_artwork_cd">Track artwork</string>
     <string name="widget_waveform_cd">Playback progress waveform</string>
     <string name="widget_seek_to">Seek to %1$s</string>
+    <string name="widget_eco_label">CLIBeats · Battery Saver (4×2)</string>
+    <string name="widget_eco_desc">True-black OLED player · zero polling, event-only updates</string>
+    <string name="widget_standard_label">CLIBeats · Standard (4×2)</string>
     <string name="widget_mini_label">CLIBeats · Mini (2×1)</string>
     <string name="widget_mini_desc">Current track and play/pause</string>
     <string name="widget_small_label">CLIBeats · Small (2×2)</string>

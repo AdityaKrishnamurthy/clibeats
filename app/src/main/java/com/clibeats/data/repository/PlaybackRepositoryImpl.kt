@@ -4,6 +4,7 @@
 package com.clibeats.data.repository
 
 import android.content.Context
+import android.os.PowerManager
 import coil.ImageLoader
 import coil.request.ImageRequest
 import com.clibeats.data.local.dao.SongDao
@@ -71,6 +72,8 @@ class PlaybackRepositoryImpl
         override val radioTrackIds: StateFlow<Set<String>> get() = playerAdapter.radioTrackIds
 
         private val restored = CompletableDeferred<Unit>()
+        private val powerManager: PowerManager? =
+            runCatching { appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager }.getOrNull()
 
         init {
             repositoryScope.launch {
@@ -245,8 +248,11 @@ class PlaybackRepositoryImpl
             val queue = playerAdapter.queueFlow.value
             val idx = queue.indexOfFirst { it.id == current.id }
             if (idx < 0) return
-            queue.drop(idx + 1).take(PREFETCH_COUNT).forEach { next ->
-                prefetchArtwork(next)
+            val interactive = powerManager?.isInteractive != false
+            // With screen off, warm only the next 1 stream URL and skip 1080px artwork downloads.
+            val count = if (interactive) PREFETCH_COUNT else 1
+            queue.drop(idx + 1).take(count).forEach { next ->
+                if (interactive) prefetchArtwork(next)
                 if (next.streamUrl.isNullOrBlank() || next.streamUrl.contains("expire")) {
                     runCatching { streamResolver.resolve(next) }
                 }

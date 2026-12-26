@@ -26,10 +26,17 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Library sections, in the order of the switch at the top. PLAYLISTS = the playlists screen; ONLINE = songs
- * you actually played from online providers; LOCAL = scanned device music.
+ * Library sections, in the order of the switch at the top. Artists and Albums unify online played songs and
+ * local device music into a single directory instead of duplicating them across separate Online / Local tabs.
  */
-enum class LibraryMode { PLAYLISTS, ONLINE, LOCAL }
+enum class LibraryMode { PLAYLISTS, TRACKS, ARTISTS, ALBUMS }
+
+/** Source filter applied across Tracks, Artists, and Albums. */
+enum class LibrarySourceFilter(val label: String) {
+    ALL("ALL"),
+    ONLINE("ONLINE"),
+    LOCAL("LOCAL"),
+}
 
 @HiltViewModel
 class LibraryViewModel
@@ -40,15 +47,21 @@ class LibraryViewModel
         private val appPreferences: AppPreferences? = null,
         private val historyRepository: HistoryRepository? = null,
     ) : ViewModel() {
-        private val _mode = MutableStateFlow(LibraryMode.ONLINE)
+        private val _mode = MutableStateFlow(LibraryMode.TRACKS)
         val mode: StateFlow<LibraryMode> = _mode.asStateFlow()
+
+        private val _sourceFilter = MutableStateFlow(LibrarySourceFilter.ALL)
+        val sourceFilter: StateFlow<LibrarySourceFilter> = _sourceFilter.asStateFlow()
 
         init {
             viewModelScope.launch {
                 appPreferences?.librarySection?.first()
-                    // "OFFLINE" was the Local section's name before it was renamed.
-                    ?.let { saved -> if (saved == "OFFLINE") LibraryMode.LOCAL.name else saved }
-                    ?.let { saved -> LibraryMode.entries.firstOrNull { it.name == saved } }
+                    ?.let { saved ->
+                        when (saved) {
+                            "ONLINE", "LOCAL", "OFFLINE" -> LibraryMode.TRACKS
+                            else -> LibraryMode.entries.firstOrNull { it.name == saved }
+                        }
+                    }
                     ?.let { _mode.value = it }
             }
         }
@@ -87,16 +100,9 @@ class LibraryViewModel
             viewModelScope.launch { appPreferences?.setLibraryGroupView(mode.name) }
         }
 
-        private val _tab = MutableStateFlow(TAB_TRACKS)
-
-        /**
-         * Tracks (0), Artists (1) or Albums (2). Kept here, not in the screen, so it's still Artists after
-         * opening an artist and coming back.
-         */
-        val tab: StateFlow<Int> = _tab.asStateFlow()
-
-        fun setTab(index: Int) {
-            _tab.value = index
+        fun setSourceFilter(filter: LibrarySourceFilter) {
+            _sourceFilter.value = filter
+            _opened.value = null
         }
 
         private val _opened = MutableStateFlow<OpenedGroup?>(null)
@@ -112,16 +118,31 @@ class LibraryViewModel
         private val lastPlayed = historyRepository?.getLastPlayed() ?: flowOf(emptyMap())
 
         @OptIn(ExperimentalCoroutinesApi::class)
+        private val onlineTracksFlow =
+            (appPreferences?.libraryHistoryClearedAt ?: flowOf(0L)).flatMapLatest { since ->
+                songRepository.getPlayedOnlineTracksAsFlow(since)
+            }
+
+        private val localTracksFlow = songRepository.getLocalTracksAsFlow()
+
+        @OptIn(ExperimentalCoroutinesApi::class)
         val uiState: StateFlow<LibraryUiState> =
-            _mode
-                .flatMapLatest { mode ->
-                    when (mode) {
-                        LibraryMode.ONLINE ->
-                            (appPreferences?.libraryHistoryClearedAt ?: flowOf(0L)).flatMapLatest { since ->
-                                songRepository.getPlayedOnlineTracksAsFlow(since)
-                            }
-                        LibraryMode.LOCAL -> songRepository.getLocalTracksAsFlow()
-                        LibraryMode.PLAYLISTS -> flowOf(emptyList()) // shown by PlaylistScreen
+            combine(
+                _mode,
+                _sourceFilter,
+            ) { mode, filter -> mode to filter }
+                .flatMapLatest { (mode, filter) ->
+                    if (mode == LibraryMode.PLAYLISTS) {
+                        flowOf(emptyList())
+                    } else {
+                        when (filter) {
+                            LibrarySourceFilter.ONLINE -> onlineTracksFlow
+                            LibrarySourceFilter.LOCAL -> localTracksFlow
+                            LibrarySourceFilter.ALL ->
+                                combine(onlineTracksFlow, localTracksFlow) { online, local ->
+                                    (online + local).distinctBy { it.id }
+                                }
+                        }
                     }
                 }.let { tracksFlow ->
                     combine(
@@ -147,7 +168,7 @@ class LibraryViewModel
                     initialValue = LibraryUiState.Loading,
                 )
 
-        /** Clears the Library's played list only; Home "Recently played" keeps its own. */
+        /** Clears the Library's played online list only; Home "Recently played" keeps its own. */
         fun clearPlayedHistory() {
             viewModelScope.launch { appPreferences?.setLibraryHistoryClearedAt(System.currentTimeMillis()) }
         }
@@ -158,7 +179,7 @@ class LibraryViewModel
             viewModelScope.launch { appPreferences?.setLibrarySection(mode.name) }
         }
 
-        /** Re-tapping the Library tab: the next section along (Playlists → Online → Local → Playlists). */
+        /** Re-tapping the Library tab: the next section along (Playlists → Tracks → Artists → Albums). */
         fun nextMode() {
             val all = LibraryMode.entries
             setMode(all[(all.indexOf(_mode.value) + 1) % all.size])
@@ -174,17 +195,13 @@ class LibraryViewModel
         }
 
         /**
-         * Back (or tapping the Library tab again), one step at a time: an open artist / album → its list;
-         * Artists / Albums → Tracks. False when there's nothing to step back from here.
+         * Back (or tapping the Library tab again): closes an open artist/album back to its list.
+         * Returns false when there's nothing nested to close.
          */
         fun stepBack(): Boolean =
             when {
                 _opened.value != null -> {
                     _opened.value = null
-                    true
-                }
-                _mode.value != LibraryMode.PLAYLISTS && _tab.value != TAB_TRACKS -> {
-                    _tab.value = TAB_TRACKS
                     true
                 }
                 else -> false
@@ -206,9 +223,5 @@ class LibraryViewModel
                     playbackRepository.playFrom(tracks, index, "Library")
                 }
             }
-        }
-
-        companion object {
-            const val TAB_TRACKS = 0
         }
     }

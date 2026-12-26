@@ -80,6 +80,8 @@ class AppPreferences
             val HOME_VIEW = stringPreferencesKey("home_view")
             val AUTO_QUEUE_RELATED = booleanPreferencesKey("auto_queue_related")
             val AUTOMIX = booleanPreferencesKey("automix")
+            val PLAYBACK_DND = booleanPreferencesKey("playback_dnd")
+            val BATTERY_SAVER = booleanPreferencesKey("battery_saver")
             val AUTOPLAY_ENABLED = booleanPreferencesKey("autoplay_enabled")
             val ARTWORK_CACHE_MB = intPreferencesKey("artwork_cache_mb")
             val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
@@ -417,6 +419,13 @@ class AppPreferences
             dataStore.edit { it[Keys.AUTOMIX] = enabled }
         }
 
+        /** Playback DND: silence notification sounds (WhatsApp etc.) while playing without blocking calls. */
+        val playbackDnd: Flow<Boolean> = dataStore.data.map { it[Keys.PLAYBACK_DND] ?: false }
+
+        suspend fun setPlaybackDnd(enabled: Boolean) {
+            dataStore.edit { it[Keys.PLAYBACK_DND] = enabled }
+        }
+
         suspend fun addLocalMusicTreeUri(uri: String) {
             dataStore.edit { it[Keys.LOCAL_MUSIC_TREE_URIS] = it[Keys.LOCAL_MUSIC_TREE_URIS].orEmpty() + uri }
         }
@@ -493,6 +502,12 @@ class AppPreferences
 
         suspend fun setWidgetOpacityPercent(opacity: Int) {
             dataStore.edit { it[Keys.WIDGET_OPACITY_PERCENT] = opacity.coerceIn(0, 100) }
+        }
+
+        val batterySaver: Flow<Boolean> = dataStore.data.map { it[Keys.BATTERY_SAVER] ?: false }
+
+        suspend fun setBatterySaver(on: Boolean) {
+            dataStore.edit { it[Keys.BATTERY_SAVER] = on }
         }
 
         val animatedCovers: Flow<Boolean> = dataStore.data.map { it[Keys.ANIMATED_COVERS] ?: true }

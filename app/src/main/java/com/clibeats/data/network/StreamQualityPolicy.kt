@@ -22,6 +22,7 @@ class StreamQualityPolicy
         private val appPreferences: AppPreferences,
     ) {
         suspend fun tierNow(): StreamTier {
+            if (appPreferences.batterySaver.first()) return StreamTier.LOW
             val manager = context.getSystemService(ConnectivityManager::class.java)
             val caps = runCatching { manager?.getNetworkCapabilities(manager.activeNetwork) }.getOrNull()
             val unmetered =

@@ -3,8 +3,12 @@
 
 package com.clibeats.playback
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -110,7 +114,12 @@ class PlayerAdapter
                 toMediaItem = { it.toMediaItem() },
             )
 
+        private val powerManager: PowerManager? =
+            context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        private var currentWakeMode: Int = C.WAKE_MODE_LOCAL
+
         init {
+            registerScreenReceiver()
             watchDownloads()
             player.addListener(
                 object : Player.Listener {
@@ -184,12 +193,53 @@ class PlayerAdapter
         /** Where [trackId] was played from, or null when that isn't known. */
         fun sourceOf(trackId: String): String? = queueController.sourceOf(trackId)
 
+        private fun registerScreenReceiver() {
+            val filter =
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                }
+            runCatching {
+                ContextCompat.registerReceiver(
+                    context,
+                    object : BroadcastReceiver() {
+                        override fun onReceive(
+                            ctx: Context?,
+                            intent: Intent?,
+                        ) {
+                            when (intent?.action) {
+                                Intent.ACTION_SCREEN_ON -> {
+                                    updateState()
+                                    if (player.isPlaying) startPositionTicker()
+                                }
+                                Intent.ACTION_SCREEN_OFF -> {
+                                    stopPositionTicker()
+                                    updateWakeMode()
+                                }
+                            }
+                        }
+                    },
+                    filter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+            }
+        }
+
+        private fun isScreenInteractive(): Boolean = powerManager?.isInteractive != false
+
         private fun startPositionTicker() {
             tickerJob?.cancel()
+            // With the screen off, Media3's MediaSession animates lock-screen progress natively from
+            // playback speed + position; skip 500ms main-thread wakeups until ACTION_SCREEN_ON arrives.
+            if (!isScreenInteractive()) {
+                tickerJob = null
+                return
+            }
             tickerJob =
                 scope.launch {
-                    while (player.isPlaying) {
+                    while (player.isPlaying && isScreenInteractive()) {
                         updateState()
+                        updateWakeMode()
                         delay(POLL_INTERVAL_MS)
                     }
                 }
@@ -350,7 +400,12 @@ class PlayerAdapter
 
         private fun updateWakeMode() {
             val local = PlayerMediaBridge.isLocalMediaItem(player.currentMediaItem)
-            player.setWakeMode(if (local) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
+            val fullyBuffered = player.duration > 0L && player.bufferedPercentage >= FULLY_BUFFERED_PCT
+            val desired = if (local || fullyBuffered) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK
+            if (desired != currentWakeMode) {
+                currentWakeMode = desired
+                player.setWakeMode(desired)
+            }
         }
 
         private fun updateState() {
@@ -394,6 +449,7 @@ class PlayerAdapter
 
         companion object {
             private const val POLL_INTERVAL_MS = 500L
+            private const val FULLY_BUFFERED_PCT = 99
             private const val MESSAGE_BUFFER = 4
             private const val MAX_CONSECUTIVE_FAILURES = 5
 

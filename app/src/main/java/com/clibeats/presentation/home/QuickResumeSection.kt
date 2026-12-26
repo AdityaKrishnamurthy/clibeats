@@ -22,13 +22,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.clibeats.domain.model.Track
+import com.clibeats.presentation.component.FastLongPress
 import com.clibeats.presentation.component.TrackArtwork
 import com.clibeats.presentation.theme.CliBeatsTextSecondary
 import com.clibeats.presentation.theme.LocalAccentColor
@@ -76,36 +79,42 @@ private fun FeedSongRow(
     onLongClick: () -> Unit,
 ) {
     val accent = LocalAccentColor.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .background(if (playing) accent.copy(alpha = PLAYING_ALPHA) else Color.Transparent)
-                .combinedClickable(
-                    onClickLabel = "Play",
-                    onLongClickLabel = "Song options",
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                ).padding(vertical = 4.dp, horizontal = 2.dp),
-    ) {
-        TrackArtwork(artworkUrl = track.artworkUrl, size = SONG_ART_DP)
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = if (playing) "▶ ${track.title}" else track.title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (playing) accent else MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "),
-                style = MaterialTheme.typography.labelSmall,
-                color = CliBeatsTextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    val haptic = LocalHapticFeedback.current
+    FastLongPress {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .background(if (playing) accent.copy(alpha = PLAYING_ALPHA) else Color.Transparent)
+                    .combinedClickable(
+                        onClickLabel = "Play",
+                        onLongClickLabel = "Song options",
+                        onClick = onClick,
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongClick()
+                        },
+                    ).padding(vertical = 4.dp, horizontal = 2.dp),
+        ) {
+            TrackArtwork(artworkUrl = track.artworkUrl, size = SONG_ART_DP)
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (playing) "▶ ${track.title}" else track.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (playing) accent else MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CliBeatsTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

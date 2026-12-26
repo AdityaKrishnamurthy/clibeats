@@ -103,16 +103,26 @@ internal fun SettingsGroupLabel(text: String) {
 internal fun SettingsGroup(
     label: String,
     rows: List<@Composable () -> Unit>,
+    highlighted: Boolean = false,
 ) {
+    val accent = LocalAccentColor.current
+    val bgColor =
+        if (highlighted) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+    val borderColor = if (highlighted) accent else MaterialTheme.colorScheme.outlineVariant
     Column(modifier = Modifier.fillMaxWidth()) {
-        SettingsGroupLabel(label)
+        Text(
+            text = "> " + label.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (highlighted) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp, top = 4.dp).semantics { heading() },
+        )
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .clip(SettingsShape)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, SettingsShape),
+                    .background(bgColor)
+                    .border(1.dp, borderColor, SettingsShape),
         ) {
             rows.forEachIndexed { i, row ->
                 if (i > 0) {

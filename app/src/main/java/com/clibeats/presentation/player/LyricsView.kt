@@ -49,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -83,6 +84,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.clibeats.domain.model.LyricLine
 import com.clibeats.domain.model.Lyrics
 import com.clibeats.domain.model.LyricsProvider
@@ -164,7 +168,8 @@ internal fun LyricsPanel(
                 is LyricsState.Loaded ->
                     when (val lyrics = state.lyrics) {
                         is Lyrics.Synced -> {
-                            val position = rememberPlaybackPosition(playback, livePosition, positionTicks)
+                            val hasWords = remember(lyrics) { lyrics.lines.any { it.words.isNotEmpty() } }
+                            val position = rememberPlaybackPosition(playback, livePosition, positionTicks, hasWords)
                             SyncedLyrics(lyrics, position, onSeek, extras)
                         }
                         is Lyrics.Plain -> PlainLyrics(lyrics, extras)
@@ -468,14 +473,39 @@ private fun rememberPlaybackPosition(
     playback: PlaybackState,
     livePosition: () -> Long,
     positionTicks: State<Long>,
+    hasWordTiming: Boolean,
 ): State<Long> {
     val position = remember { mutableLongStateOf(livePosition()) }
     val trackId = playback.currentTrack?.id
-    LaunchedEffect(trackId, playback.isPlaying) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> resumed = true
+                    Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> resumed = false
+                    else -> Unit
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(trackId, playback.isPlaying, hasWordTiming, resumed) {
         position.longValue = livePosition()
-        if (!playback.isPlaying) return@LaunchedEffect
-        while (true) {
-            withFrameNanos { position.longValue = livePosition() }
+        if (!playback.isPlaying || !resumed) return@LaunchedEffect
+        if (hasWordTiming) {
+            while (true) {
+                withFrameNanos { position.longValue = livePosition() }
+            }
+        } else {
+            // Line-synced lyrics only change every few seconds: avoid pinning the display at 120Hz.
+            while (true) {
+                delay(200L)
+                position.longValue = livePosition()
+            }
         }
     }
     // Paused: still follow seeks (the waveform, a tapped line).

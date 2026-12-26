@@ -31,7 +31,7 @@ class CLIBeatsApp :
         super.onCreate()
         // Before any YouTube request: charts and results follow the country the phone is in.
         com.clibeats.data.provider.dto.UserLocale.detectFrom(this)
-        widgetUpdateCoordinator.start()
+        widgetUpdateCoordinator.startIfWidgetsPlaced()
         // Daily, silent safety net so an uninstall/reinstall doesn't lose the library.
         appScope.launch { runCatching { snapshotManager.snapshotIfDue() } }
     }

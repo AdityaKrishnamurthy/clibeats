@@ -123,4 +123,22 @@ class WidgetRenderKeyTest {
         assertThat(WidgetStateSnapshot(themeModeName = CliBeatsThemeMode.AMOLED.name).themeMode)
             .isEqualTo(CliBeatsThemeMode.AMOLED)
     }
+
+    @Test
+    fun `eco static key ignores position and lyric changes for zero-poll battery saving`() {
+        val base =
+            WidgetStateSnapshot(
+                trackId = "t1",
+                title = "Song",
+                artist = "Artist",
+                isPlaying = true,
+                positionMs = 10_000L,
+                lyricLine = "Line one",
+                lyricSungChars = 3,
+            )
+        val later = base.copy(positionMs = 95_000L, lyricLine = "Line ten", lyricSungChars = 8)
+        assertThat(later.toStaticKey()).isEqualTo(base.toStaticKey())
+        assertThat(base.copy(isPlaying = false).toStaticKey()).isNotEqualTo(base.toStaticKey())
+        assertThat(base.copy(trackId = "t2", title = "Next").toStaticKey()).isNotEqualTo(base.toStaticKey())
+    }
 }

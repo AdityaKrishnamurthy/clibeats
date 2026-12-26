@@ -334,7 +334,8 @@ private fun WidgetAppearanceSettings(
     val accent = LocalAccentColor.current
     val savedOpacity = opacityPercent ?: selected.defaultOpacityPercent
     var opacity by remember(savedOpacity) { mutableFloatStateOf(savedOpacity.toFloat()) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        EcoWidgetCard()
         SectionLabel("HOME WIDGET STYLE")
         FlowRow(
             modifier = Modifier.fillMaxWidth().selectableGroup(),

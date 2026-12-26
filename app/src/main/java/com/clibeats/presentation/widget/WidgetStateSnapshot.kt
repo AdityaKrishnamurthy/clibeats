@@ -76,8 +76,30 @@ data class WidgetStateSnapshot(
 }
 
 /**
- * Render deduplication key that quantizes [positionMs] into 5-second buckets so 500 ms
- * playback ticks never trigger needless AppWidgetManager IPC updates.
+ * Event-only deduplication key for battery-saver and compact widgets that do not show live
+ * waveform progress or lyrics. Changes strictly on track change, play/pause, favorite, output, or theme.
+ */
+data class WidgetStaticKey(
+    val trackId: String?,
+    val title: String,
+    val artist: String,
+    val codecLabel: String,
+    val artworkUrl: String?,
+    val isPlaying: Boolean,
+    val isLiked: Boolean,
+    val outputIconName: String,
+    val upNextLabel: String,
+    val wallpaperPrimaryArgb: Int?,
+    val wallpaperSecondaryArgb: Int?,
+    val themeModeName: String,
+    val accentArgb: Int,
+    val widgetStyleName: String,
+    val backdropOpacityPercent: Int,
+)
+
+/**
+ * Render deduplication key that quantizes [positionMs] into 5-second buckets and updates lyrics
+ * per line (not per syllable) so playback ticks never flood AppWidgetManager IPC.
  */
 data class WidgetRenderKey(
     val trackId: String?,
@@ -98,7 +120,6 @@ data class WidgetRenderKey(
     val progressBucket: Long,
     val durationMs: Long,
     val lyricLine: String,
-    val lyricSungChars: Int,
     val lyricNext: String,
     val lyricsLoading: Boolean,
 )
@@ -115,6 +136,25 @@ data class WidgetVisualAssetKey(
     val wallpaperPrimaryArgb: Int?,
     val wallpaperSecondaryArgb: Int?,
 )
+
+fun WidgetStateSnapshot.toStaticKey(): WidgetStaticKey =
+    WidgetStaticKey(
+        trackId = trackId,
+        title = title,
+        artist = artist,
+        codecLabel = codecLabel,
+        artworkUrl = artworkUrl,
+        isPlaying = isPlaying,
+        isLiked = isLiked,
+        outputIconName = outputIconName,
+        upNextLabel = upNextLabel,
+        wallpaperPrimaryArgb = wallpaperPrimaryArgb,
+        wallpaperSecondaryArgb = wallpaperSecondaryArgb,
+        themeModeName = themeModeName,
+        accentArgb = accentArgb,
+        widgetStyleName = widgetStyleName,
+        backdropOpacityPercent = backdropOpacityPercent,
+    )
 
 fun WidgetStateSnapshot.toRenderKey(): WidgetRenderKey =
     WidgetRenderKey(
@@ -136,7 +176,6 @@ fun WidgetStateSnapshot.toRenderKey(): WidgetRenderKey =
         progressBucket = progressBucket,
         durationMs = durationMs,
         lyricLine = lyricLine,
-        lyricSungChars = lyricSungChars,
         lyricNext = lyricNext,
         lyricsLoading = lyricsLoading,
     )

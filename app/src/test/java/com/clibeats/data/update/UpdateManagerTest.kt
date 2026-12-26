@@ -117,4 +117,21 @@ class UpdateManagerTest {
             assertThat(manager.promptVisible.value).isFalse()
             verify(preferences, timeout(2_000L)).setUpdateSnoozeUntil(any())
         }
+
+    @Test
+    fun `onAppStart deletes leftover downloaded apk even when automatic checks are OFF`() =
+        runTest {
+            val withLeftover =
+                record(frequency = UpdateFrequency.OFF.name).copy(
+                    downloadId = 42L,
+                    downloadVersion = manager.installedVersion,
+                )
+            whenever(preferences.updateRecord()).thenReturn(withLeftover, record(frequency = UpdateFrequency.OFF.name))
+
+            manager.onAppStart()
+
+            verify(downloadManager, timeout(2_000L)).remove(42L)
+            verify(preferences, timeout(2_000L)).clearUpdateDownload()
+            verify(client, never()).fetchLatest(any())
+        }
 }

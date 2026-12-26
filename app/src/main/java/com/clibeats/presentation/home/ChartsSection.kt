@@ -33,8 +33,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -44,6 +46,7 @@ import com.clibeats.domain.model.HomeItem
 import com.clibeats.domain.model.HomeShelf
 import com.clibeats.domain.model.Track
 import com.clibeats.presentation.component.AddToPlaylistDialog
+import com.clibeats.presentation.component.FastLongPress
 import com.clibeats.presentation.component.TrackActionsViewModel
 import com.clibeats.presentation.playlist.PlaylistDetailView
 import com.clibeats.presentation.playlist.SelectionActions
@@ -126,44 +129,56 @@ internal fun FeedCard(
     onLongClick: (() -> Unit)?,
 ) {
     val accent = LocalAccentColor.current
+    val haptic = LocalHapticFeedback.current
     val shape = if (round) CircleShape else RoundedCornerShape(6.dp)
-    Column(
-        modifier =
-            Modifier
-                .width(CARD_DP)
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-    ) {
-        Box(
+    FastLongPress {
+        Column(
             modifier =
                 Modifier
-                    .size(CARD_DP)
-                    .clip(shape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(if (playing) 2.dp else 1.dp, if (playing) accent else CliBeatsBorderInactive, shape),
+                    .width(CARD_DP)
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick =
+                            onLongClick?.let { callback ->
+                                {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    callback()
+                                }
+                            },
+                    ),
         ) {
-            AsyncImage(
-                model = artworkUrlFor(artworkUrl, CARD_ART_PX),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(CARD_DP),
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = if (playing) "▶ $title" else title,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (playing) accent else MaterialTheme.colorScheme.onBackground,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (subtitle.isNotBlank()) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(CARD_DP)
+                        .clip(shape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(if (playing) 2.dp else 1.dp, if (playing) accent else CliBeatsBorderInactive, shape),
+            ) {
+                AsyncImage(
+                    model = artworkUrlFor(artworkUrl, CARD_ART_PX),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(CARD_DP),
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = CliBeatsTextSecondary,
-                maxLines = 1,
+                text = if (playing) "▶ $title" else title,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (playing) accent else MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CliBeatsTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

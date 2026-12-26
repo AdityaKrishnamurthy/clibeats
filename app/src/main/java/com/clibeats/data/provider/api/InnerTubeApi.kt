@@ -39,6 +39,7 @@ interface InnerTubeApi {
     @POST("player")
     suspend fun player(
         @Body body: PlayerRequest,
+        @Header("User-Agent") userAgent: String? = null,
     ): PlayerResponse
 
     @POST("next")

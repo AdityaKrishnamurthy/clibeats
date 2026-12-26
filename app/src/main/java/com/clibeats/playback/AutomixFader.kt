@@ -36,6 +36,9 @@ class AutomixFader
         private var step = 1f
         private var quietFrames = 0L
 
+        /** Whether silence-tail scanning is needed (off when Automix is disabled or far from track end). */
+        @Volatile var monitorSilence: Boolean = true
+
         /** How long the latest stretch of near-silent audio has lasted, in ms (0 while there's sound). */
         @Volatile var quietMs: Long = 0L
             private set
@@ -65,8 +68,15 @@ class AutomixFader
             }
             val target = targetGain
             val output = replaceOutputBuffer(inputBuffer.remaining()).order(ByteOrder.LITTLE_ENDIAN)
-            inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
             val passThrough = gain == 1f && target == 1f
+            if (passThrough && !monitorSilence) {
+                quietFrames = 0L
+                quietMs = 0L
+                output.put(inputBuffer)
+                output.flip()
+                return
+            }
+            inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
             while (inputBuffer.remaining() >= channels * 2) {
                 var peak = 0
                 repeat(channels) {

@@ -333,6 +333,7 @@ private fun AppContent(
                                     )
                                 AppRoute.Settings ->
                                     SettingsScreen(
+                                        isActive = pagerState.currentPage == page,
                                         backToListRequested = settingsToList,
                                         onBackToListHandled = { settingsToList = false },
                                     )

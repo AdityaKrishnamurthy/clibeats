@@ -60,6 +60,7 @@ class UpdateManager
         private val started = AtomicBoolean(false)
         private var pollJob: Job? = null
         private val downloadManager: DownloadManager? = context.getSystemService(DownloadManager::class.java)
+        private val apkCleaner = UpdateApkCleaner(context, downloadManager)
 
         private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
         val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -72,18 +73,11 @@ class UpdateManager
 
         val installedVersion: String = BuildConfig.VERSION_NAME
 
-        /** Called once per app launch: restores a known update, then checks GitHub if a check is due. */
+        /** Called once per app launch: cleans up leftover update APKs, then checks GitHub if due. */
         fun onAppStart() {
             if (!started.compareAndSet(false, true)) return
             scope.launch {
-                var record = preferences.updateRecord()
-                // The update was installed: delete its APK from Downloads.
-                if (record.downloadId != NO_DOWNLOAD &&
-                    UpdateRules.isLeftoverDownload(record.downloadVersion, installedVersion)
-                ) {
-                    removeDownload(record.downloadId)
-                    record = preferences.updateRecord()
-                }
+                val record = cleanupLeftoverApks(removeAll = false)
                 val frequency = frequencyOf(record.frequency)
                 if (frequency == UpdateFrequency.OFF) return@launch
                 val cached = UpdateRules.decode(record.cachedReleaseJson)
@@ -94,6 +88,23 @@ class UpdateManager
                     check(userInitiated = false)
                 }
             }
+        }
+
+        /**
+         * Removes downloaded update APKs from DownloadManager and the Downloads folder.
+         * Called automatically on app update (`MY_PACKAGE_REPLACED`), on app launch, and
+         * (with [removeAll] = true) right before starting a new update download.
+         */
+        suspend fun cleanupLeftoverApks(removeAll: Boolean = false): AppPreferences.UpdateRecord {
+            var record = preferences.updateRecord()
+            if (record.downloadId != NO_DOWNLOAD &&
+                (removeAll || UpdateRules.isLeftoverDownload(record.downloadVersion, installedVersion))
+            ) {
+                removeDownload(record.downloadId)
+                record = preferences.updateRecord()
+            }
+            apkCleaner.purge(installedVersion, removeAll)
+            return record
         }
 
         /** "Check now" in Settings: always hits GitHub and reports errors. */
@@ -244,8 +255,8 @@ class UpdateManager
             // The checksum list is fetched while the APK downloads instead of before it: one less round trip
             // before bytes start flowing. verify() still refuses to install without it.
             val expected = scope.async { expectedSha256(release) }
-            // Keep only one update APK: delete the one we downloaded last time.
-            preferences.updateRecord().downloadId.takeIf { it != NO_DOWNLOAD }?.let { removeDownload(it) }
+            // Keep only one update APK: delete any previous update APKs from Downloads before enqueueing.
+            cleanupLeftoverApks(removeAll = true)
 
             val id =
                 runCatching {

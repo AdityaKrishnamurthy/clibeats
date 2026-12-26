@@ -149,4 +149,21 @@ class WidgetLayoutTest {
             assertThat(lyrics.height).isEqualTo(favorite.height)
         }
     }
+
+    @Test
+    fun `battery saver eco widget fits title artist badge and transport controls at four by two`() {
+        val density = paparazzi.context.resources.displayMetrics.density
+        val view = paparazzi.inflate<View>(R.layout.widget_clibeats_eco)
+        val widthPx = (260 * density).roundToInt()
+        val heightPx = (116 * density).roundToInt()
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, widthPx, heightPx)
+        assertThat(view.findViewById<View>(R.id.widget_eco_badge).width).isGreaterThan(0)
+        assertThat(view.findViewById<View>(R.id.widget_title).width).isGreaterThan(0)
+        assertThat(view.findViewById<View>(R.id.widget_btn_play_pause).width).isGreaterThan(0)
+        assertThat(view.findViewById<View>(R.id.widget_btn_like).width).isGreaterThan(0)
+    }
 }

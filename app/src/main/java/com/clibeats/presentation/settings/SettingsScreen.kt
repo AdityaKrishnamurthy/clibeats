@@ -51,6 +51,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +72,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clibeats.BuildConfig
 import com.clibeats.domain.model.SwipeAction
@@ -93,6 +97,7 @@ private val blinkEasing = Easing { fraction -> if (fraction < HALF_CYCLE) 0f els
 @Composable
 fun SettingsScreen(
     modifier: Modifier = Modifier,
+    isActive: Boolean = true,
     backToListRequested: Boolean = false,
     onBackToListHandled: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -124,9 +129,31 @@ fun SettingsScreen(
     val mobileStreamQuality by viewModel.mobileStreamQuality.collectAsStateWithLifecycle()
     val wifiStreamQuality by viewModel.wifiStreamQuality.collectAsStateWithLifecycle()
     val automix by viewModel.automix.collectAsStateWithLifecycle()
+    val playbackDnd by viewModel.playbackDnd.collectAsStateWithLifecycle()
+    val batterySaver by viewModel.batterySaver.collectAsStateWithLifecycle()
     val waveformHideControls by viewModel.waveformHideControls.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var dndAccessGranted by remember { mutableStateOf(viewModel.hasDndPolicyAccess()) }
+    var pendingEnableDnd by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    val granted = viewModel.hasDndPolicyAccess()
+                    dndAccessGranted = granted
+                    if (pendingEnableDnd && granted) {
+                        pendingEnableDnd = false
+                        viewModel.setPlaybackDnd(true)
+                    } else {
+                        viewModel.syncPlaybackDnd()
+                    }
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     folderToRemove?.let { folder ->
         CliConfirmDialog(
@@ -264,8 +291,10 @@ fun SettingsScreen(
     // The main list, or one section's page over it. Back (or tapping Settings again) returns to the list.
     var section by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
     LaunchedEffect(section) { if (section == null) viewModel.clearMoveMessage() }
-    // Measured on opening Settings and again whenever a cache or the lyrics change (e.g. after a Clear).
-    LaunchedEffect(cacheUsage, lyricsBytes, downloadedBytes) { viewModel.refreshStorage() }
+    // Measured when Settings is actually visible and whenever a cache or the lyrics change.
+    LaunchedEffect(isActive, cacheUsage, lyricsBytes, downloadedBytes) {
+        if (isActive) viewModel.refreshStorage()
+    }
     BackHandler(enabled = section != null) { section = null }
     LaunchedEffect(backToListRequested) {
         if (backToListRequested) {
@@ -297,7 +326,16 @@ fun SettingsScreen(
                         gestures =
                             "Right: ${gestures.songSwipeRight.short()} \u00b7 " +
                                 "Left: ${gestures.songSwipeLeft.short()}",
-                        streaming = "Wi-Fi: ${wifiStreamQuality.label} \u00b7 Mobile: ${mobileStreamQuality.label}",
+                        streaming =
+                            buildString {
+                                if (batterySaver) {
+                                    append("Battery saver on \u00b7 Low bitrate")
+                                } else {
+                                    append("Wi-Fi: ${wifiStreamQuality.label}")
+                                    append(" \u00b7 Mobile: ${mobileStreamQuality.label}")
+                                }
+                                if (playbackDnd && dndAccessGranted) append(" \u00b7 DND on")
+                            },
                         storage =
                             appStorage?.let { "${formatSize(it.total)} used · ${formatSize(it.clearable)} clearable" }
                                 ?: (formatSize(cacheUsage.artworkBytes + cacheUsage.songBytes + lyricsBytes) + " used"),
@@ -311,6 +349,7 @@ fun SettingsScreen(
                     ),
                 palette = themePalette,
                 shownDark = uiState.themeMode.resolve(isSystemInDarkTheme()) != CliBeatsThemeMode.LIGHT,
+                animateCursor = isActive && !batterySaver,
                 onOpen = { section = it },
             )
         } else {
@@ -363,6 +402,21 @@ fun SettingsScreen(
                                 onMobileChange = viewModel::setMobileStreamQuality,
                                 automix = automix,
                                 onAutomixChange = viewModel::setAutomix,
+                                playbackDnd = playbackDnd,
+                                dndAccessGranted = dndAccessGranted,
+                                onPlaybackDndChange = { enable ->
+                                    if (enable && !viewModel.hasDndPolicyAccess()) {
+                                        pendingEnableDnd = true
+                                        viewModel.dndPolicyAccessIntent()?.let { intent ->
+                                            runCatching { context.startActivity(intent) }
+                                        }
+                                    } else {
+                                        pendingEnableDnd = false
+                                        viewModel.setPlaybackDnd(enable)
+                                    }
+                                },
+                                batterySaver = batterySaver,
+                                onBatterySaverChange = viewModel::setBatterySaver,
                             )
                         SettingsSection.GESTURES -> GesturesSettingsBlock(gesturesViewModel)
                         SettingsSection.STORAGE ->
@@ -476,6 +530,7 @@ private fun SettingsList(
     summary: SettingsSummary,
     palette: com.clibeats.presentation.theme.ThemePalette,
     shownDark: Boolean,
+    animateCursor: Boolean,
     onOpen: (SettingsSection) -> Unit,
 ) {
     Column(
@@ -553,7 +608,7 @@ private fun SettingsList(
                     },
                 ),
         )
-        AboutSettingsBlock()
+        AboutSettingsBlock(animateCursor = animateCursor)
     }
 }
 
@@ -605,7 +660,7 @@ private fun ThemeCard(
 }
 
 @Composable
-private fun AboutSettingsBlock() {
+private fun AboutSettingsBlock(animateCursor: Boolean) {
     val context = LocalContext.current
     SettingsPanel(label = "About") {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -620,7 +675,12 @@ private fun AboutSettingsBlock() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             DeveloperLine(name = "Omprakash Panda", url = OMPRAKASH_GITHUB_URL)
-            DeveloperLine(name = "Aditya Krishnamurthy", url = ADITYA_GITHUB_URL, cursor = true)
+            DeveloperLine(
+                name = "Aditya Krishnamurthy",
+                url = ADITYA_GITHUB_URL,
+                cursor = true,
+                animateCursor = animateCursor,
+            )
             Spacer(modifier = Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -662,15 +722,21 @@ private fun DeveloperLine(
     name: String,
     url: String,
     cursor: Boolean = false,
+    animateCursor: Boolean = false,
 ) {
     val context = LocalContext.current
     val accent = LocalAccentColor.current
-    val blink by rememberInfiniteTransition(label = "cursor").animateFloat(
-        initialValue = 1f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(CURSOR_BLINK_MS, easing = blinkEasing), RepeatMode.Restart),
-        label = "blink",
-    )
+    val blink =
+        if (cursor && animateCursor) {
+            rememberInfiniteTransition(label = "cursor").animateFloat(
+                initialValue = 1f,
+                targetValue = 0f,
+                animationSpec = infiniteRepeatable(tween(CURSOR_BLINK_MS, easing = blinkEasing), RepeatMode.Restart),
+                label = "blink",
+            ).value
+        } else {
+            1f
+        }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =

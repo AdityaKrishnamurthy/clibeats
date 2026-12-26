@@ -42,7 +42,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +54,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clibeats.domain.model.Track
 import com.clibeats.presentation.component.CliConfirmDialog
+import com.clibeats.presentation.component.FastLongPress
 import com.clibeats.presentation.component.ProviderSwitcher
 import com.clibeats.presentation.component.SongActionsSheet
 import com.clibeats.presentation.component.SongTableHeader
@@ -505,41 +508,47 @@ private fun SongTile(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(
-        modifier =
-            modifier
-                .semantics(mergeDescendants = true) {}
-                .combinedClickable(
-                    onClickLabel = "Play",
-                    onLongClickLabel = "Add to playlist",
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                ),
-    ) {
-        val side = maxWidth.value.toInt()
-        val accent = LocalAccentColor.current
-        Column {
-            // The song playing now: framed in the accent colour, title in accent with a ▶.
-            TrackArtwork(
-                artworkUrl = track.artworkUrl,
-                size = side,
-                modifier = if (playing) Modifier.border(2.dp, accent) else Modifier,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = if (playing) "▶ ${track.title}" else track.title,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (playing) accent else MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = track.artist,
-                style = MaterialTheme.typography.labelSmall,
-                color = CliBeatsTextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    val haptic = LocalHapticFeedback.current
+    FastLongPress {
+        BoxWithConstraints(
+            modifier =
+                modifier
+                    .semantics(mergeDescendants = true) {}
+                    .combinedClickable(
+                        onClickLabel = "Play",
+                        onLongClickLabel = "Add to playlist",
+                        onClick = onClick,
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongClick()
+                        },
+                    ),
+        ) {
+            val side = maxWidth.value.toInt()
+            val accent = LocalAccentColor.current
+            Column {
+                // The song playing now: framed in the accent colour, title in accent with a ▶.
+                TrackArtwork(
+                    artworkUrl = track.artworkUrl,
+                    size = side,
+                    modifier = if (playing) Modifier.border(2.dp, accent) else Modifier,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (playing) "▶ ${track.title}" else track.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (playing) accent else MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = track.artist,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CliBeatsTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

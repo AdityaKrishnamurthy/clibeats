@@ -252,13 +252,18 @@ private fun ResponseGraph(
 ) {
     val grid = MaterialTheme.colorScheme.outlineVariant
     val wave = CliBeatsTextSecondary
-    val transition = rememberInfiniteTransition(label = "waveform")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(WAVE_PERIOD_MS, easing = LinearEasing), RepeatMode.Restart),
-        label = "phase",
-    )
+    val phase =
+        if (isPlaying) {
+            val transition = rememberInfiniteTransition(label = "waveform")
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = (2 * PI).toFloat(),
+                animationSpec = infiniteRepeatable(tween(WAVE_PERIOD_MS, easing = LinearEasing), RepeatMode.Restart),
+                label = "phase",
+            ).value
+        } else {
+            0f
+        }
 
     Canvas(modifier = Modifier.fillMaxWidth().height(154.dp).padding(horizontal = 4.dp, vertical = 4.dp)) {
         val left = 0f

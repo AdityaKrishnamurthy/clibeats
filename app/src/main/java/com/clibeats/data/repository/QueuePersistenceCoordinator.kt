@@ -110,7 +110,7 @@ class QueuePersistenceCoordinator
         }
 
         companion object {
-            private const val POSITION_SAVE_STEP_MS = 5_000L
+            private const val POSITION_SAVE_STEP_MS = 30_000L
             private const val LOCAL_PROVIDER = "local"
         }
     }

@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- In-app updater: lets CLIBeats hand a downloaded update APK to Android's installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Playback DND: mutes notification sounds (WhatsApp etc.) during playback while allowing calls. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <application
         android:name=".CLIBeatsApp"
@@ -106,10 +108,24 @@
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
+        <!-- Ultra-low-power AMOLED Battery Saver widget: listed first, event-only updates. -->
+        <receiver
+            android:name=".presentation.widget.CliBeatsEcoWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_eco_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/clibeats_widget_eco_info" />
+        </receiver>
+
         <!-- Home-screen frosted terminal widget (2x1, 2x2, 4x1, 4x2, 4x3 responsive RemoteViews). -->
         <receiver
             android:name=".presentation.widget.CliBeatsWidgetProvider"
-            android:exported="false">
+            android:exported="false"
+            android:label="@string/widget_standard_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -164,6 +180,15 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/clibeats_widget_large_info" />
+        </receiver>
+
+        <!-- Deletes leftover downloaded update APKs immediately after an update finishes installing. -->
+        <receiver
+            android:name=".data.update.UpdateCleanupReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
         </receiver>
 
         <!-- Media buttons / resume card restart playback through PlaybackService. -->

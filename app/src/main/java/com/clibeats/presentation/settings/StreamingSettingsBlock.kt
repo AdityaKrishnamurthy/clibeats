@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BatterySaver
+import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -21,8 +24,8 @@ import androidx.compose.ui.unit.dp
 import com.clibeats.domain.model.StreamQualityChoice
 import com.clibeats.presentation.theme.LocalAccentColor
 
-/** Settings → Streaming quality: Wi-Fi (High by default) and mobile data, each High (default), Auto or Low. */
-@Suppress("LongParameterList")
+/** Settings → Playback & quality: DND & battery saver up top, transitions, and Wi-Fi / mobile quality. */
+@Suppress("LongParameterList", "LongMethod")
 @Composable
 internal fun StreamingSettingsBlock(
     wifi: StreamQualityChoice,
@@ -31,8 +34,46 @@ internal fun StreamingSettingsBlock(
     onMobileChange: (StreamQualityChoice) -> Unit,
     automix: Boolean = false,
     onAutomixChange: (Boolean) -> Unit = {},
+    playbackDnd: Boolean = false,
+    dndAccessGranted: Boolean = true,
+    onPlaybackDndChange: (Boolean) -> Unit = {},
+    batterySaver: Boolean = false,
+    onBatterySaverChange: (Boolean) -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        SettingsGroup(
+            label = "Focus & battery",
+            highlighted = true,
+            rows =
+                listOf(
+                    {
+                        val dndSummary =
+                            if (!dndAccessGranted) {
+                                "Silence app notifications while playing; allow calls and alarms. Tap to grant access."
+                            } else {
+                                "Silence app notifications while playing; allow calls and alarms."
+                            }
+                        SettingsSwitchRow(
+                            icon = Icons.Outlined.DoNotDisturbOn,
+                            title = "DND mode",
+                            summary = dndSummary,
+                            checked = playbackDnd && dndAccessGranted,
+                            onCheckedChange = onPlaybackDndChange,
+                        )
+                    },
+                    {
+                        SettingsSwitchRow(
+                            icon = Icons.Outlined.BatterySaver,
+                            title = "Battery saver",
+                            summary =
+                                "Low-bitrate streams, hardware offload, " +
+                                    "no background prefetch or live widget ticks.",
+                            checked = batterySaver,
+                            onCheckedChange = onBatterySaverChange,
+                        )
+                    },
+                ),
+        )
         SettingsPanel(label = "Transitions") {
             SettingsSwitchRow(
                 icon = null,

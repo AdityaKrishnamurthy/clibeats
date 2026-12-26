@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
@@ -58,7 +59,7 @@ class YouTubeMusicProviderTest {
     @Test
     fun `stream returns Error when player response has null streamingData`() =
         runTest {
-            whenever(api.player(any())).thenReturn(PlayerResponse(streamingData = null))
+            whenever(api.player(any(), anyOrNull())).thenReturn(PlayerResponse(streamingData = null))
 
             val result = provider.stream("someVideoId")
 
@@ -68,7 +69,7 @@ class YouTubeMusicProviderTest {
     @Test
     fun `stream returns Error when api throws exception`() =
         runTest {
-            whenever(api.player(any())).thenThrow(RuntimeException("player error"))
+            whenever(api.player(any(), anyOrNull())).thenThrow(RuntimeException("player error"))
 
             val result = provider.stream("someVideoId")
 
@@ -106,4 +107,25 @@ class YouTubeMusicProviderTest {
         assertThat(provider.providerId).isEqualTo("youtube_music")
         assertThat(provider.displayName).isEqualTo("YouTube Music")
     }
+
+    @Test
+    fun `invalidateCache bypasses fast path once so 403 retries fall through to secondary resolver`() =
+        runTest {
+            val secondaryStream =
+                com.clibeats.data.provider.youtube.ExtractedStreamInfo(
+                    url = "https://example.googlevideo.com/secondary",
+                    host = "example.googlevideo.com",
+                    itag = 251,
+                    mimeType = "audio/webm",
+                    bitrate = 140_000,
+                    expiresAtMs = System.currentTimeMillis() + 3_600_000L,
+                )
+            whenever(newPipeExtractorResolver.resolveStream(any(), any(), any())).thenReturn(secondaryStream)
+
+            provider.invalidateCache("youtube_music:8BiLurrzFRw")
+            val result = provider.stream("youtube_music:8BiLurrzFRw")
+
+            assertThat(result).isInstanceOf(ProviderResult.Success::class.java)
+            assertThat((result as ProviderResult.Success).data).isEqualTo(secondaryStream.url)
+        }
 }
