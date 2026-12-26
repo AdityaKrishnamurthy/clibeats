@@ -9,6 +9,8 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import com.clibeats.domain.model.EQUALIZER_BANDS_HZ
 import com.clibeats.domain.model.EqualizerState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.inject.Inject
@@ -30,6 +32,9 @@ class PcmEqualizer
     @Inject
     constructor() : BaseAudioProcessor() {
         @Volatile private var requested = EqualizerState()
+        private val levels = MutableStateFlow(FloatArray(28))
+        val spectrum = levels.asStateFlow()
+        private var analyzer: OutputSpectrum? = null
         private var applied = EqualizerState()
         private var current: Curve? = null
         private var previous: Curve? = null
@@ -47,6 +52,8 @@ class PcmEqualizer
             if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) inputAudioFormat else AudioFormat.NOT_SET
 
         override fun onFlush() {
+            analyzer = null
+            levels.value = FloatArray(28)
             applied = requested
             current = buildCurve(applied)
             previous = null
@@ -76,6 +83,12 @@ class PcmEqualizer
                 while (inputBuffer.hasRemaining()) processFrame(inputBuffer, output)
             }
             output.flip()
+            if (levels.subscriptionCount.value > 0 && frame.isNotEmpty()) {
+                val meter = analyzer ?: OutputSpectrum(inputAudioFormat.sampleRate, frame.size).also { analyzer = it }
+                meter.read(output) { levels.value = it }
+            } else {
+                analyzer = null
+            }
         }
 
         private fun processFrame(

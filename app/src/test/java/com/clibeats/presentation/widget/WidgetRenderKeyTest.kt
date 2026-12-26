@@ -1,5 +1,6 @@
 package com.clibeats.presentation.widget
 
+import android.util.SizeF
 import com.clibeats.domain.model.WidgetStyle
 import com.clibeats.presentation.player.waveformFor
 import com.clibeats.presentation.theme.CliBeatsThemeMode
@@ -7,6 +8,17 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 class WidgetRenderKeyTest {
+    @Test
+    fun `only song and focus changes start motion on an active widget`() {
+        val card = WidgetRenderSpec(10, WidgetSizeBucket.MEDIUM_CARD, false, false, 250120)
+        val shot = AppliedWidgetShot("one", 1, 0, card, 0, 120)
+        assertThat(shot.shouldAnimate("one", card)).isFalse()
+        assertThat(shot.shouldAnimate("two", card)).isTrue()
+        assertThat(shot.shouldAnimate("one", card.copy(layoutId = 11, lyricsOnly = true))).isTrue()
+        assertThat(shot.shouldAnimate("one", card.copy(layoutId = 12, sizeKey = 250190))).isFalse()
+        assertThat(shot.shouldAnimate(null, card.copy(idle = true))).isFalse()
+    }
+
     @Test
     fun `500ms playback ticks within same 5s bucket keep identical render key`() {
         val base =
@@ -33,6 +45,7 @@ class WidgetRenderKeyTest {
         assertThat(base.copy(isLiked = true).toRenderKey()).isNotEqualTo(base.toRenderKey())
         assertThat(base.copy(outputIconName = WidgetOutputIcon.BLUETOOTH.name).toRenderKey())
             .isNotEqualTo(base.toRenderKey())
+        assertThat(base.copy(outputLabel = "Bluetooth speaker").toRenderKey()).isNotEqualTo(base.toRenderKey())
         assertThat(base.copy(upNextLabel = "Next Song · Artist").toRenderKey()).isNotEqualTo(base.toRenderKey())
         assertThat(
             base.copy(widgetStyleName = WidgetStyle.SOLID_TUI.name).toRenderKey(),
@@ -74,8 +87,31 @@ class WidgetRenderKeyTest {
     }
 
     @Test
+    fun `adjustSizeForHost subtracts Kvaesitso 8dp padding only for Kvaesitso widgets`() {
+        val outer = SizeF(396f, 204f)
+        val standard = adjustSizeForHost(outer, kvaesitso = false)
+        assertThat(standard.width).isEqualTo(396f)
+        assertThat(standard.height).isEqualTo(204f)
+
+        val kvaesitsoLarge = adjustSizeForHost(outer, kvaesitso = true)
+        assertThat(kvaesitsoLarge.width).isEqualTo(380f)
+        assertThat(kvaesitsoLarge.height).isEqualTo(188f)
+        assertThat(CliBeatsWidgetRenderer.resolveBucket(380, 188)).isEqualTo(WidgetSizeBucket.LARGE_CARD)
+
+        val kvaesitsoMedium = adjustSizeForHost(SizeF(396f, 140f), kvaesitso = true)
+        assertThat(kvaesitsoMedium.width).isEqualTo(380f)
+        assertThat(kvaesitsoMedium.height).isEqualTo(124f)
+        assertThat(CliBeatsWidgetRenderer.resolveBucket(380, 124)).isEqualTo(WidgetSizeBucket.MEDIUM_CARD)
+
+        val kvaesitsoCompact = adjustSizeForHost(SizeF(396f, 68f), kvaesitso = true)
+        assertThat(kvaesitsoCompact.width).isEqualTo(380f)
+        assertThat(kvaesitsoCompact.height).isEqualTo(52f)
+        assertThat(CliBeatsWidgetRenderer.resolveBucket(380, 52)).isEqualTo(WidgetSizeBucket.COMPACT_BAR)
+    }
+
+    @Test
     fun `waveform width bar counts and seeking follow the space in the card`() {
-        assertThat(WidgetWaveformRenderer.contentWidthDp(250)).isEqualTo(138)
+        assertThat(WidgetWaveformRenderer.contentWidthDp(250)).isEqualTo(130)
         assertThat(WidgetWaveformRenderer.barCount(68, large = false)).isEqualTo(17)
         assertThat(WidgetWaveformRenderer.barCount(200, large = false)).isEqualTo(50)
         assertThat(WidgetWaveformRenderer.barCount(200, large = true)).isEqualTo(66)
@@ -84,9 +120,22 @@ class WidgetRenderKeyTest {
     }
 
     @Test
-    fun `frosted is the default and an explicit solid style is preserved`() {
-        assertThat(WidgetStyle.fromName(null)).isEqualTo(WidgetStyle.FROSTED_GLASS)
+    fun `clear glass is the default and previously selected styles are preserved`() {
+        assertThat(WidgetStyle.fromName(null)).isEqualTo(WidgetStyle.LIQUID_GLASS)
+        assertThat(WidgetStyle.fromName("LIQUID_GLASS").displayName).isEqualTo("Clear glass")
+        assertThat(WidgetStyle.fromName("COLORED_GLASS")).isEqualTo(WidgetStyle.COLORED_GLASS)
+        assertThat(WidgetStyle.fromName("COLORED_GLASS").displayName).isEqualTo("Coloured glass")
+        assertThat(WidgetStyle.fromName("FROSTED_GLASS")).isEqualTo(WidgetStyle.FROSTED_GLASS)
+        assertThat(WidgetStyle.fromName("BORDERLESS")).isEqualTo(WidgetStyle.BORDERLESS)
+        assertThat(WidgetStyle.fromName("BORDERLESS").defaultOpacityPercent).isEqualTo(0)
         assertThat(WidgetStateSnapshot(widgetStyleName = "SOLID_TUI").widgetStyle).isEqualTo(WidgetStyle.SOLID_TUI)
+    }
+
+    @Test
+    fun `play pause does not regenerate the cached glass and cover`() {
+        val paused = WidgetStateSnapshot(trackId = "t1", title = "Song")
+        val playing = paused.copy(isPlaying = true)
+        assertThat(playing.toVisualAssetKey(playing.accentArgb)).isEqualTo(paused.toVisualAssetKey(paused.accentArgb))
     }
 
     @Test

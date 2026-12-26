@@ -30,7 +30,7 @@ class CliBeatsDatabaseMigrationAndroidTest {
                     "VALUES ('s1', 'Track', 'Artist', 'Album', 120000, 'youtube_music')",
             )
             execSQL(
-                "INSERT INTO queue_items (position, songId, addedAt) VALUES (0, 's1', 1000)",
+                "INSERT INTO queue_items (position, songId) VALUES (0, 's1')",
             )
             close()
         }

@@ -469,7 +469,7 @@ class PlayerViewModel
         }
 
         fun onPlayPauseClick() {
-            if (playbackState.value.isPlaying) {
+            if (playbackState.value.showPause) {
                 playbackRepository.pause()
             } else {
                 playbackRepository.play()

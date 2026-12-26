@@ -12,7 +12,7 @@ data class SettingsUiState(
     // Theme engine
     val themeMode: CliBeatsThemeMode = CliBeatsThemeMode.DARK,
     val accentColor: Accent = Accent.DEFAULT,
-    val widgetStyle: WidgetStyle = WidgetStyle.FROSTED_GLASS,
+    val widgetStyle: WidgetStyle = WidgetStyle.LIQUID_GLASS,
     val widgetOpacityPercent: Int? = null,
     val animatedCovers: Boolean = true,
 )

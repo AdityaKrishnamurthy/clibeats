@@ -1,3 +1,77 @@
+# CLIBeats v2.14.0 — Release Notes
+
+**Android 8.0+ (API 26+)** · **Download** `CLIBeats-v2.14.0.apk` · **Verify** `SHA256SUMS.txt`
+
+Major battery-life improvements, a new OLED Battery Saver widget, unified Library browsing, Playback DND & Battery Saver modes, faster song long-press menus, reliable YouTube Music playback, and automatic cleanup of downloaded update APKs.
+
+## Battery & power
+
+- **Hardware DSP audio offload:** Enabled Media3 audio offload whenever EQ and Automix are off (or when Battery Saver is on) so the CPU can sleep during screen-off playback.
+- **Lower background wakeups:** Paused 500ms position ticks and artwork/lyrics prefetch while the screen is off, dropped network wake locks once a track is buffered, reduced queue position writes to every 30s, and put Automix to sleep until the last 22s quiet-tail window.
+- **Battery Saver mode:** Added a dedicated **Battery saver** toggle in **Settings → Playback & quality** that switches to low-bitrate streams, keeps hardware DSP offload on, and disables background prefetch and live widget ticks.
+- **Battery Saver widget:** Added **`CLIBeats · Battery Saver (4×2)`** — a true-black OLED widget with event-only updates (zero polling or lyric redraws), plus a one-tap **`[ + ADD ]`** card at the top of **Settings → Appearance → Widgets**.
+
+## Playback & DND
+
+- **DND mode:** Added a **DND mode** toggle in **Settings → Playback & quality** that silences app notifications while music plays while still allowing calls, repeat callers, and alarms.
+- **YouTube Music playback fix:** Updated InnerTube client configs and retry fallback so tracks that previously returned HTTP 403 or sign-in prompts play reliably.
+
+## Library, UI & updater
+
+- **Unified Library:** Merged online and local **Tracks**, **Artists**, and **Albums** into one view with `ALL | ONLINE | LOCAL` filters (default `ALL`), and removed the `[ CLEAR ONLINE ]` button.
+- **Faster song menu:** Cut long-press hold time to 220ms with instant haptic feedback and replaced the slow-sliding bottom sheet with an immediate bottom dialog.
+- **Clean in-app updates:** Automatically deletes leftover `CLIBeats-*.apk` files from Downloads right after an update installs (`MY_PACKAGE_REPLACED`), on app launch, and before downloading a new update.
+
+---
+
+# CLIBeats v2.13.4 — Release Notes
+
+**Android 8.0+ (API 26+)** · **Download** `CLIBeats-v2.13.4.apk` · **Verify** `SHA256SUMS.txt`
+
+Dedicated full-width widgets tailored for Kvaesitso Launcher, keeping the standard grid-launcher widgets unchanged.
+
+## Home-screen widgets
+
+- **Kvaesitso widgets:** Added `CLIBeats · Kvaesitso`, `CLIBeats · Kvaesitso Compact`, and `CLIBeats · Kvaesitso Large` sized for Kvaesitso's full-width card layout and adjusted for its `8dp` host padding so artwork, waveform, lyrics, and controls fit without clipping or side gaps.
+
+---
+
+# CLIBeats v2.13.3 — Release Notes
+
+**Android 8.0+ (API 26+)** · **Download** `CLIBeats-v2.13.3.apk` · **Verify** `SHA256SUMS.txt`
+
+Playback reliability fixes, cleaner Equalizer controls with a live spectrum, and layout polish across devices.
+
+## Playback & UI
+
+- **Reliable playback & play/pause state:** Fixed stream fallback retry handling and prevented the play button from appearing paused while audio is still buffering.
+- **Single-line `[ LOCAL ]` badge:** Kept the `[ LOCAL ]` badge on one line on narrower screens.
+- **Volume pointer:** Shortened the vertical volume slider pointer to a cleaner height.
+
+## Equalizer
+
+- **Auto-enable on open:** Opening the Equalizer screen now enables the equalizer by default.
+- **Cleaner layout & live spectrum:** Streamlined the equalizer layout (even preset rows, centered zero labels, larger tap targets) and added a smooth post-EQ spectrum visualizer that reacts to the playing track and band gain changes.
+
+## Home-screen widgets
+
+- **Inline lyrics on shorter 4×2 cells:** Adjusted the medium-card inline lyric height threshold so lyrics appear cleanly on more launchers without needing to toggle lyrics mode.
+
+---
+
+# CLIBeats v2.13.2 — Release Notes
+
+**Android 8.0+ (API 26+)** · **Download** `CLIBeats-v2.13.2.apk` · **Verify** `SHA256SUMS.txt`
+
+A widget layout fix for shorter launcher cells and larger system font scales (including Nothing OS).
+
+## Home-screen widgets
+
+- **No clipped artist names:** Normalized the 4×2, 4×3, 4×1, 2×1, and lyrics-mode widget headers so the track title and artist always keep their full height instead of being compressed on shorter OEM launcher cells or larger font scales.
+- **Responsive inline lyrics & padding:** Tuned medium-card vertical padding and font-scale-aware inline lyric thresholds so the lyric preview only appears when there is enough room.
+
+---
+
 # CLIBeats v2.13.0 — Release Notes
 
 **Android 8.0+ (API 26+)** · **Download** `CLIBeats-v2.13.0.apk` · **Verify** `SHA256SUMS.txt`

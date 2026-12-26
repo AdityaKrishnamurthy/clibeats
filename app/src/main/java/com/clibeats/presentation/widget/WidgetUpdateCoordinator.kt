@@ -2,6 +2,7 @@
 
 package com.clibeats.presentation.widget
 
+import android.animation.ValueAnimator
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
@@ -15,6 +16,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import coil.ImageLoader
@@ -42,6 +45,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -51,13 +57,18 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val WIDGET_DEBOUNCE_MS = 250L
-private const val OUTPUT_MAX_CHARS = 12
+private const val WIDGET_DEBOUNCE_MS = 40L
+private const val LYRIC_TICK_MS = 160L
+private const val MAX_EXTRAPOLATION_MS = 3_000L
 private const val LOCAL_PROVIDER = "local"
 
 private data class WallpaperPalette(
@@ -80,10 +91,30 @@ private data class WidgetTrackLyrics(
     val lyrics: Lyrics? = null,
 )
 
+/** What was last applied to a widget, so the next push can stay a cheap partial update. */
+internal data class AppliedWidgetShot(
+    val trackId: String?,
+    val hostLayoutId: Int,
+    val generation: Int,
+    val spec: WidgetRenderSpec,
+    val progressBucket: Long,
+    val heightDp: Int,
+) {
+    fun canPatch(next: AppliedWidgetShot): Boolean = spec == next.spec && trackId == next.trackId && !spec.idle
+
+    fun shouldAnimate(
+        nextTrack: String?,
+        spec: WidgetRenderSpec,
+    ): Boolean =
+        trackId != null && nextTrack != null && !spec.idle &&
+            (trackId != nextTrack || (this.spec.sizeKey == spec.sizeKey && this.spec.lyricsOnly != spec.lyricsOnly))
+}
+
 /**
  * Observes playback state, favorites, audio route, and theme preferences to push debounced,
  * cached [WidgetVisualAssets] to any placed home-screen widgets without wasting battery.
  */
+@Suppress("LargeClass", "TooManyFunctions")
 @Singleton
 class WidgetUpdateCoordinator
     @Inject
@@ -105,8 +136,25 @@ class WidgetUpdateCoordinator
         private var cachedArtworkUrl: String? = null
         private var cachedArtworkBitmap: Bitmap? = null
         private var cachedAssetKey: WidgetVisualAssetKey? = null
-        private var cachedBackdropBitmap: Bitmap? = null
-        private var cachedFramedArtwork: Bitmap? = null
+        private var cachedAssets: WidgetVisualAssets? = null
+
+        // Serialize snapshot preparation, but allow transport feedback while cover art is loading.
+        private val prepareMutex = Mutex()
+        private val renderMutex = Mutex()
+
+        /** The layout and progress bucket last applied to each widget, so text-only pushes stay partial. */
+        private val appliedWidgets = HashMap<Int, AppliedWidgetShot>()
+
+        /** Timed lyrics for the current track, kept so the karaoke can advance between position polls. */
+        private var loadedLyrics: WidgetTrackLyrics? = null
+
+        /** When the newest position was received, so a lyric tick can extrapolate from it. */
+        @Volatile
+        private var positionAnchorElapsed = 0L
+
+        /** The lyric frame last pushed, so a tick that lands on the same glyph stays silent. */
+        private var lastTickedTrack: String? = null
+        private var lastTickedLyric: Pair<String, Int>? = null
 
         // Read in the background once started: asking for wallpaper colours can be slow, and this object is
         // created while the app is starting.
@@ -141,79 +189,30 @@ class WidgetUpdateCoordinator
             return CliBeatsWidgetComponents.all(context).any { manager.getAppWidgetIds(it).isNotEmpty() }
         }
 
-        @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         fun start() {
             if (!started.compareAndSet(false, true)) return
             registerWallpaperListener()
             registerScreenOnReceiver()
-            scope.launch { observeAndPush() }
-        }
-
-        @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-        private suspend fun observeAndPush() {
-            wallpaperPalette.value = readWallpaperPalette()
-            refreshLyricsWidgetState()
-            val likedIdsFlow = libraryRepository.getLikedSongs().map { list -> list.mapTo(HashSet()) { it.id } }
-            val chromeFlow = buildChromeFlow()
-            val lyricsFlow =
-                combine(
-                    hasLyricsWidget,
-                    playbackRepository.playbackState
-                        .map { it.currentTrack }
-                        .distinctUntilChanged { a, b -> a?.id == b?.id },
-                ) { on, track -> track.takeIf { on } }
-                    .distinctUntilChanged { a, b -> a?.id == b?.id }
-                    .flatMapLatest { track ->
-                        if (track == null) {
-                            flowOf<WidgetTrackLyrics?>(null)
-                        } else {
-                            flow {
-                                emit(WidgetTrackLyrics(track.id, loading = true))
-                                val lyrics = runCatching { lyricsFor(track) }.getOrNull()
-                                emit(WidgetTrackLyrics(track.id, loading = false, lyrics = lyrics))
-                            }
-                        }
+            scope.launch {
+                wallpaperPalette.value = readWallpaperPalette()
+                refreshLyricsWidgetState()
+                launch {
+                    stateFlow().collect { snapshot ->
+                        latest = snapshot
+                        positionAnchorElapsed = SystemClock.elapsedRealtime()
+                        lastTickedTrack = snapshot.trackId
+                        lastTickedLyric = snapshot.lyricLine to snapshot.lyricSungChars
+                        pushToLaunchers(snapshot, persist = true, forceAll = false)
                     }
-            val playbackWithLyrics =
-                combine(playbackRepository.playbackState, lyricsFlow) { playback, lyrics -> playback to lyrics }
-            val snapshotFlow =
-                combine(
-                    playbackWithLyrics,
-                    likedIdsFlow,
-                    audioOutputMonitor.current,
-                    chromeFlow,
-                    playbackRepository.queueState,
-                ) { (playback, lyrics), likedIds, output, chrome, queue ->
-                    buildSnapshot(playback, likedIds, output, chrome, queue, lyrics)
                 }
-                    .distinctUntilChanged { a, b -> a.toRenderKey() == b.toRenderKey() }
-                    .debounce(WIDGET_DEBOUNCE_MS)
-
-            scope.launch {
-                snapshotFlow.collect { snapshot ->
-                    latest = snapshot
-                    pushToLaunchers(snapshot, forceAll = false)
+                launch {
+                    manualRefresh.collect {
+                        pushToLaunchers(latest ?: WidgetSnapshotStore.load(context), persist = false, forceAll = true)
+                    }
                 }
-            }
-            scope.launch {
-                manualRefresh.collect {
-                    pushToLaunchers(latest ?: WidgetSnapshotStore.load(context), forceAll = true)
-                }
+                launch { runLyricTicker() }
             }
         }
-
-        private fun buildChromeFlow() =
-            combine(
-                combine(
-                    appPreferences.themeMode,
-                    appPreferences.accentColorName,
-                    appPreferences.widgetStyle,
-                    appPreferences.widgetOpacityPercent,
-                    wallpaperPalette,
-                    ::WidgetChrome,
-                ),
-                appPreferences.batterySaver,
-            ) { base, batterySaver -> base.copy(batterySaver = batterySaver) }
 
         private fun registerScreenOnReceiver() {
             runCatching {
@@ -235,6 +234,67 @@ class WidgetUpdateCoordinator
             }
         }
 
+        private fun buildChromeFlow() =
+            combine(
+                combine(
+                    appPreferences.themeMode,
+                    appPreferences.accentColorName,
+                    appPreferences.widgetStyle,
+                    appPreferences.widgetOpacityPercent,
+                    wallpaperPalette,
+                    ::WidgetChrome,
+                ),
+                appPreferences.batterySaver,
+            ) { base, batterySaver ->
+                batterySaverActive = batterySaver
+                base.copy(batterySaver = batterySaver)
+            }
+
+        @Volatile
+        private var batterySaverActive: Boolean = false
+
+        /** The debounced widget state: playback, lyrics, favourites, audio route and chrome. */
+        @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        private fun stateFlow(): Flow<WidgetStateSnapshot> {
+            val likedIdsFlow = libraryRepository.getLikedSongs().map { list -> list.mapTo(HashSet()) { it.id } }
+            val chromeFlow = buildChromeFlow()
+
+            val lyricsFlow =
+                combine(
+                    hasLyricsWidget,
+                    playbackRepository.playbackState
+                        .map { it.currentTrack }
+                        .distinctUntilChanged { a, b -> a?.id == b?.id },
+                ) { on, track -> track.takeIf { on } }
+                    .distinctUntilChanged { a, b -> a?.id == b?.id }
+                    .flatMapLatest { track ->
+                        if (track == null) {
+                            flowOf<WidgetTrackLyrics?>(null)
+                        } else {
+                            flow {
+                                emit(WidgetTrackLyrics(track.id, loading = true))
+                                val lyrics = runCatching { lyricsFor(track) }.getOrNull()
+                                emit(WidgetTrackLyrics(track.id, loading = false, lyrics = lyrics))
+                            }
+                        }
+                    }
+                    .onEach { loadedLyrics = it }
+            val playbackWithLyrics =
+                combine(playbackRepository.playbackState, lyricsFlow) { playback, lyrics -> playback to lyrics }
+
+            return combine(
+                playbackWithLyrics,
+                likedIdsFlow,
+                audioOutputMonitor.current,
+                chromeFlow,
+                playbackRepository.queueState,
+            ) { (playback, lyrics), likedIds, output, chrome, queue ->
+                buildSnapshot(playback, likedIds, output, chrome, queue, lyrics)
+            }
+                .distinctUntilChanged { a, b -> a.toRenderKey() == b.toRenderKey() }
+                .debounce(WIDGET_DEBOUNCE_MS)
+        }
+
         fun requestImmediateRefresh() {
             start()
             scope.launch {
@@ -243,13 +303,52 @@ class WidgetUpdateCoordinator
             }
         }
 
+        /**
+         * Repaints the play/pause glyph the instant it is tapped, before the playback service reports
+         * back. A launcher hands a widget no pressed state and RemoteViews cannot animate, so this flip
+         * is the only immediate feedback a tap can show; the real snapshot lands later and corrects drift.
+         */
+        fun echoPlaying(playing: Boolean) {
+            val base = latest ?: WidgetSnapshotStore.load(context)
+            scope.launch {
+                runCatching {
+                    renderMutex.withLock {
+                        val manager = AppWidgetManager.getInstance(context)
+                        widgetIds(manager).forEach { id ->
+                            val layoutId =
+                                appliedWidgets[id]?.hostLayoutId
+                                    ?: currentLayoutId(manager, id, base)
+                                    ?: return@forEach
+                            val views = RemoteViews(context.packageName, layoutId)
+                            bindPlayingEcho(context, views, playing)
+                            manager.partiallyUpdateAppWidget(id, views)
+                        }
+                    }
+                }
+            }
+        }
+
+        private fun currentLayoutId(
+            manager: AppWidgetManager,
+            widgetId: Int,
+            snapshot: WidgetStateSnapshot,
+        ): Int? =
+            specFor(placementFor(context, manager.getAppWidgetOptions(widgetId), widgetId), snapshot)
+                .takeUnless { it.idle }
+                ?.layoutId
+
+        private fun widgetIds(manager: AppWidgetManager): List<Int> =
+            CliBeatsWidgetComponents.all(context)
+                .flatMap { component -> manager.getAppWidgetIds(component).toList() }
+                .distinct()
+
         private fun refreshLyricsWidgetState() {
             val manager = AppWidgetManager.getInstance(context)
             // Eco widgets never request or display live lyrics.
             hasLyricsWidget.value =
                 CliBeatsWidgetComponents.standard(context).any { component ->
                     manager.getAppWidgetIds(component).any { id ->
-                        CliBeatsWidgetRenderer.showsLyrics(context, manager.getAppWidgetOptions(id))
+                        CliBeatsWidgetRenderer.showsLyrics(context, manager.getAppWidgetOptions(id), id)
                     }
                 }
         }
@@ -334,67 +433,147 @@ class WidgetUpdateCoordinator
             )
         }
 
+        @Suppress("CyclomaticComplexMethod", "ReturnCount")
         private suspend fun pushToLaunchers(
             snapshot: WidgetStateSnapshot,
-            forceAll: Boolean,
+            persist: Boolean,
+            forceAll: Boolean = false,
         ) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ecoIds = manager.getAppWidgetIds(CliBeatsWidgetComponents.eco(context)).toList()
-            val standardIds =
-                CliBeatsWidgetComponents.standard(context)
-                    .flatMap { component -> manager.getAppWidgetIds(component).toList() }
-                    .distinct()
-            // No widget on the home screen: nothing to draw or save while music plays.
-            if (ecoIds.isEmpty() && standardIds.isEmpty()) return
+            prepareMutex.withLock {
+                if (!persist && !forceAll && latest?.let { it !== snapshot } == true) return
+                val manager = AppWidgetManager.getInstance(context)
+                val ecoIds = manager.getAppWidgetIds(CliBeatsWidgetComponents.eco(context)).toList()
+                val standardIds =
+                    CliBeatsWidgetComponents.standard(context)
+                        .flatMap { component -> manager.getAppWidgetIds(component).toList() }
+                        .distinct()
+                // No widget on the home screen: nothing to draw or save while music plays.
+                if (ecoIds.isEmpty() && standardIds.isEmpty()) return
 
-            val staticKey = snapshot.toStaticKey()
-            val staticChanged = forceAll || staticKey != lastPushedStaticKey
-            val dynamicOnly = !staticChanged
-
-            // If only progress/lyrics changed, never wake the launcher for Eco or compact/mini/small widgets.
-            val targetStandardIds =
-                if (dynamicOnly) {
-                    standardIds.filter { id ->
-                        CliBeatsWidgetRenderer.showsLyrics(context, manager.getAppWidgetOptions(id))
+                val staticKey = snapshot.toStaticKey()
+                val staticChanged = forceAll || staticKey != lastPushedStaticKey
+                val targetEcoIds = if (staticChanged) ecoIds else emptyList()
+                val targetStandardIds =
+                    if (staticChanged || !batterySaverActive) {
+                        standardIds
+                    } else {
+                        emptyList()
                     }
-                } else {
-                    standardIds
+                if (targetEcoIds.isEmpty() && targetStandardIds.isEmpty()) return
+
+                if (staticChanged) {
+                    lastPushedStaticKey = staticKey
+                    if (persist) WidgetSnapshotStore.save(context, snapshot)
                 }
-            val targetEcoIds = if (staticChanged) ecoIds else emptyList()
-            if (targetStandardIds.isEmpty() && targetEcoIds.isEmpty()) return
 
-            if (staticChanged) {
-                lastPushedStaticKey = staticKey
-                WidgetSnapshotStore.save(context, snapshot)
-            }
-
-            val artwork = loadArtworkIfChanged(snapshot.artworkUrl)
-            val assetKey = snapshot.toVisualAssetKey(snapshot.accentArgb)
-            val assets =
-                if (cachedAssetKey == assetKey && cachedBackdropBitmap != null) {
-                    WidgetVisualAssets(
-                        backdrop = cachedBackdropBitmap!!,
-                        framedArtwork = cachedFramedArtwork,
-                    )
-                } else {
-                    WidgetBackdropRenderer.render(
-                        artwork = artwork,
-                        snapshot = snapshot,
-                    ).also { rendered ->
+                val artwork = loadArtworkIfChanged(snapshot.artworkUrl)
+                val assetKey = snapshot.toVisualAssetKey(snapshot.accentArgb)
+                val previous = cachedAssets
+                val reused = previous?.takeIf { cachedAssetKey == assetKey }
+                val assets =
+                    reused ?: WidgetBackdropRenderer.render(artwork, snapshot, allowHardware = true).also { rendered ->
                         cachedAssetKey = assetKey
-                        cachedBackdropBitmap = rendered.backdrop
-                        cachedFramedArtwork = rendered.framedArtwork
+                        cachedAssets = rendered
+                    }
+
+                renderMutex.withLock {
+                    appliedWidgets.keys.retainAll(standardIds.toSet())
+                    targetEcoIds.forEach { id ->
+                        val views = WidgetEcoRenderer.build(context, snapshot, assets.framedArtwork)
+                        manager.updateAppWidget(id, views)
+                    }
+                    targetStandardIds.forEach { id ->
+                        applyWidgetUpdate(manager, id, snapshot, assets, previous?.backdrop, reused == null)
                     }
                 }
-
-            targetEcoIds.forEach { id ->
-                val views = WidgetEcoRenderer.build(context, snapshot, assets.framedArtwork)
-                manager.updateAppWidget(id, views)
             }
-            targetStandardIds.forEach { id ->
-                val options = manager.getAppWidgetOptions(id)
-                val views = CliBeatsWidgetRenderer.buildResponsive(context, snapshot, assets, options, id)
-                manager.updateAppWidget(id, views)
+        }
+
+        private fun applyWidgetUpdate(
+            manager: AppWidgetManager,
+            id: Int,
+            snapshot: WidgetStateSnapshot,
+            assets: WidgetVisualAssets,
+            previousBackdrop: Bitmap?,
+            repainted: Boolean,
+        ) {
+            val options = manager.getAppWidgetOptions(id)
+            val placement = placementFor(context, options, id)
+            val spec = specFor(placement, snapshot)
+            val applied = appliedWidgets[id]
+            val next =
+                AppliedWidgetShot(
+                    trackId = snapshot.trackId,
+                    hostLayoutId = spec.layoutId,
+                    generation = (applied?.generation ?: 0) + 1,
+                    spec = spec,
+                    progressBucket = snapshot.progressBucket,
+                    heightDp = placement.heightDp,
+                )
+            if (applied?.canPatch(next) == true && !repainted) {
+                val delta = CliBeatsWidgetRenderer.buildIncremental(context, snapshot, placement, applied)
+                manager.partiallyUpdateAppWidget(id, delta)
+                appliedWidgets[id] = applied.copy(progressBucket = next.progressBucket)
+                return
+            }
+            val views = CliBeatsWidgetRenderer.buildResponsive(context, snapshot, assets, options, id)
+            val motionEnabled = power.isInteractive && !batterySaverActive && ValueAnimator.areAnimatorsEnabled()
+            val animate = motionEnabled && applied?.shouldAnimate(next.trackId, spec) == true
+            val result =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && animate) {
+                    val songChanged = applied?.trackId != next.trackId
+                    val coloured = snapshot.widgetStyle == WidgetStyle.COLORED_GLASS
+                    val outgoing = previousBackdrop.takeIf { songChanged && coloured }
+                    widgetMotionScene(views, assets.backdrop, outgoing, songChanged, next.generation)
+                } else {
+                    views
+                }
+            manager.updateAppWidget(id, result)
+            appliedWidgets[id] = next.copy(hostLayoutId = result.layoutId)
+        }
+
+        private suspend fun runLyricTicker() {
+            while (currentCoroutineContext().isActive) {
+                delay(LYRIC_TICK_MS)
+                runCatching { tickLyric() }
+            }
+        }
+
+        /**
+         * The player publishes its position twice a second, so a karaoke highlight would sit still
+         * between polls. Extrapolate from the newest position and push only the lyric line.
+         */
+        @Suppress("ReturnCount")
+        private suspend fun tickLyric() {
+            if (!power.isInteractive || batterySaverActive || !hasLyricsWidget.value) return
+            val snapshot = latest ?: return
+            if (!snapshot.isPlaying || snapshot.trackId.isNullOrBlank()) return
+            val lyrics = loadedLyrics?.takeIf { it.trackId == snapshot.trackId && !it.loading } ?: return
+            if (lastTickedTrack != snapshot.trackId) {
+                lastTickedTrack = snapshot.trackId
+                lastTickedLyric = null
+            }
+            val elapsed = SystemClock.elapsedRealtime() - positionAnchorElapsed
+            if (elapsed !in 1..MAX_EXTRAPOLATION_MS) return
+            val lyric = widgetLyricAt(lyrics.lyrics, snapshot.positionMs + elapsed) ?: return
+            val frame = lyric.current to lyric.sungChars
+            if (frame == lastTickedLyric) return
+            val tick =
+                snapshot.copy(lyricLine = lyric.current, lyricSungChars = lyric.sungChars, lyricNext = lyric.next)
+            renderMutex.withLock {
+                if (latest !== snapshot) return
+                publishLyric(tick)
+                lastTickedLyric = frame
+            }
+        }
+
+        private fun publishLyric(tick: WidgetStateSnapshot) {
+            val manager = AppWidgetManager.getInstance(context)
+            appliedWidgets.forEach { (id, shot) ->
+                if (shot.trackId == tick.trackId) {
+                    val delta = CliBeatsWidgetRenderer.lyricUpdate(context, tick, shot)
+                    if (delta != null) manager.partiallyUpdateAppWidget(id, delta)
+                }
             }
         }
 
@@ -429,10 +608,10 @@ class WidgetUpdateCoordinator
 
         private fun outputBadgeLabel(output: AudioOutput): String =
             when (output.kind) {
-                AudioOutput.Kind.PHONE -> "SPEAKER"
-                AudioOutput.Kind.WIRED -> "WIRED"
-                AudioOutput.Kind.BLUETOOTH -> output.name.ifBlank { "BT" }.take(OUTPUT_MAX_CHARS).uppercase()
-                AudioOutput.Kind.OTHER -> output.name.ifBlank { "EXT" }.take(OUTPUT_MAX_CHARS).uppercase()
+                AudioOutput.Kind.PHONE -> "Speaker"
+                AudioOutput.Kind.WIRED -> output.name.ifBlank { "Wired headphones" }
+                AudioOutput.Kind.BLUETOOTH -> output.name.ifBlank { "Bluetooth" }
+                AudioOutput.Kind.OTHER -> output.name.ifBlank { "External audio device" }
             }
     }
 

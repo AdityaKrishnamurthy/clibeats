@@ -78,13 +78,14 @@ open class CliBeatsWidgetProvider : AppWidgetProvider() {
         val coordinator = runCatching { widgetEntryPoint(context).widgetUpdateCoordinator() }.getOrNull()
         if (coordinator == null || !coordinator.hasCachedSnapshot()) {
             val cached = WidgetSnapshotStore.load(context)
-            val isEco = this is CliBeatsEcoWidgetProvider
-            if (isEco) {
+            if (this is CliBeatsEcoWidgetProvider) {
                 appWidgetIds.forEach { id ->
                     val views = WidgetEcoRenderer.build(context, cached, framedArtwork = null)
                     appWidgetManager.updateAppWidget(id, views)
                 }
             } else {
+                // A placeholder until the coordinator supplies the cover: render the real glass treatment so
+                // the card never shows the frosted wash and then swap.
                 val fallbackAssets = WidgetBackdropRenderer.render(artwork = null, snapshot = cached)
                 appWidgetIds.forEach { id ->
                     val options = appWidgetManager.getAppWidgetOptions(id)
@@ -102,7 +103,12 @@ open class CliBeatsWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
+        // Options change when the widget is resized and when lyrics mode toggles. Re-laying out from a
+        // freshly rendered fallback would flash a card without its cover, so let the coordinator
+        // rebuild from the images it already has for this track.
+        runCatching {
+            widgetEntryPoint(context).widgetUpdateCoordinator().requestImmediateRefresh()
+        }
     }
 
     override fun onDeleted(

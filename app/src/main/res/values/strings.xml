@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Frosted terminal playback controls with waveform progress bar</string>
+    <string name="widget_description">Playback controls, seekable waveform and synced lyrics</string>
     <string name="widget_artwork_cd">Track artwork</string>
     <string name="widget_waveform_cd">Playback progress waveform</string>
     <string name="widget_seek_to">Seek to %1$s</string>
@@ -12,12 +12,23 @@
     <string name="widget_small_label">CLIBeats · Small (2×2)</string>
     <string name="widget_small_desc">Artwork, play/pause and favorites</string>
     <string name="widget_compact_label">CLIBeats · Compact (4×1)</string>
-    <string name="widget_compact_desc">Slim frosted terminal dock player</string>
+    <string name="widget_compact_desc">Slim playback controls and track details</string>
     <string name="widget_large_label">CLIBeats · Large (4×3)</string>
-    <string name="widget_large_desc">Full terminal player with crisp waveform and Up Next</string>
+    <string name="widget_large_desc">Playback controls, waveform, synced lyrics and Up Next</string>
+    <string name="widget_kvaesitso_label">CLIBeats · Kvaesitso</string>
+    <string name="widget_kvaesitso_compact_label">CLIBeats · Kvaesitso Compact</string>
+    <string name="widget_kvaesitso_large_label">CLIBeats · Kvaesitso Large</string>
     <string name="widget_show_lyrics">Expand lyrics</string>
     <string name="widget_show_player">Return to player controls</string>
     <string name="widget_loading_lyrics">Loading lyrics…</string>
     <string name="widget_no_synced_lyrics">Synced lyrics unavailable</string>
+    <string name="widget_play">Play</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_previous_track">Previous track</string>
+    <string name="widget_next_track">Next track</string>
+    <string name="widget_like">Add to favorites</string>
+    <string name="widget_unlike">Remove from favorites</string>
+    <string name="widget_resume">Resume last queue</string>
+    <string name="widget_idle_hint">Nothing playing</string>
     <string name="widget_output_desc">Audio output device</string>
 </resources>

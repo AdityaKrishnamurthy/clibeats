@@ -5,6 +5,7 @@ package com.clibeats.data.provider
 import com.clibeats.data.provider.api.InnerTubeApi
 import com.clibeats.data.provider.dto.PlayerResponse
 import com.clibeats.data.provider.dto.SearchResponse
+import com.clibeats.data.provider.youtube.ExtractedStreamInfo
 import com.clibeats.data.provider.youtube.NewPipeExtractorResolver
 import com.clibeats.data.provider.youtube.PoTokenGenerator
 import com.clibeats.data.provider.youtube.StreamCacheManager
@@ -16,6 +17,7 @@ import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
 class YouTubeMusicProviderTest {
@@ -74,6 +76,27 @@ class YouTubeMusicProviderTest {
             val result = provider.stream("someVideoId")
 
             assertThat(result).isInstanceOf(ProviderResult.Error::class.java)
+        }
+
+    @Test
+    fun `rejected stream retries with alternate extractor before primary client`() =
+        runTest {
+            val alternate =
+                ExtractedStreamInfo(
+                    url = "https://example.org/music",
+                    host = "example.org",
+                    itag = 140,
+                    mimeType = "audio/mp4",
+                    bitrate = 128_000,
+                    expiresAtMs = Long.MAX_VALUE,
+                )
+            whenever(newPipeExtractorResolver.resolveStream(any(), any(), any())).thenReturn(alternate)
+            provider.preferFallback("someVideoId")
+
+            val result = provider.stream("someVideoId")
+
+            assertThat((result as ProviderResult.Success).data).isEqualTo(alternate.url)
+            verifyNoInteractions(api)
         }
 
     @Test

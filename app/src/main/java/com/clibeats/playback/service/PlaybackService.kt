@@ -27,11 +27,13 @@ import com.clibeats.domain.repository.LibraryRepository
 import com.clibeats.domain.repository.PlaybackRepository
 import com.clibeats.playback.ArtworkBitmapLoader
 import com.clibeats.playback.PlayerMediaBridge
+import com.clibeats.presentation.widget.CliBeatsWidgetProvider
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -125,10 +127,17 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         when (action) {
-            ACTION_WIDGET_PLAY_PAUSE ->
-                afterRestore {
-                    if (player.isPlaying) playbackRepository.pause() else playbackRepository.play()
+            ACTION_WIDGET_PLAY_PAUSE -> {
+                val playing = !player.isPlaying
+                // Paint the pill before the player round-trip; the widget has no press state to show.
+                runCatching {
+                    EntryPointAccessors
+                        .fromApplication(applicationContext, CliBeatsWidgetProvider.WidgetEntryPoint::class.java)
+                        .widgetUpdateCoordinator()
+                        .echoPlaying(playing)
                 }
+                afterRestore { if (playing) playbackRepository.play() else playbackRepository.pause() }
+            }
             ACTION_WIDGET_NEXT -> afterRestore { playbackRepository.skipToNext() }
             ACTION_WIDGET_PREV -> afterRestore { playbackRepository.skipToPrevious() }
             ACTION_WIDGET_TOGGLE_LIKE ->

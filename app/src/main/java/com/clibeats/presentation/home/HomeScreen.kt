@@ -203,12 +203,14 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "● ACTIVE PROVIDER: ${providerName.uppercase()}",
+                            text = "● ${providerName.uppercase()}",
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
                             style = MaterialTheme.typography.labelMedium,
                             color = if (isSystemOnline) CliBeatsAccent else MaterialTheme.colorScheme.error,
                         )
                         Text(
                             text = statusLabel,
+                            softWrap = false,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isSystemOnline) CliBeatsAccent else MaterialTheme.colorScheme.error,
                         )
