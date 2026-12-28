@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Test
 import org.mockito.kotlin.mock
 import java.io.IOException
@@ -55,6 +58,39 @@ class LyricsPickTest {
 
         override suspend fun clearNotDownloaded() = rows.clear()
     }
+
+    @Test
+    fun `a slower syllable answer beats fast line timing`() =
+        runTest {
+            val client =
+                OkHttpClient.Builder().addInterceptor { chain ->
+                    val body =
+                        when (chain.request().url.host) {
+                            "lrclib.net" -> """[{"duration":180,"syncedLyrics":"[00:01.00]Hello world"}]"""
+                            "lyrics-api.boidu.dev" -> {
+                                Thread.sleep(250)
+                                """{"ttml":"<tt itunes:timing=\"Word\"><body>""" +
+                                    """<p begin=\"0:01.000\" end=\"0:02.000\">""" +
+                                    """<span begin=\"0:01.000\" end=\"0:01.300\">Hello</span> """ +
+                                    """<span begin=\"0:01.300\" end=\"0:02.000\">world</span></p></body></tt>"}"""
+                            }
+                            else -> "{}"
+                        }
+                    Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                        .code(200).message("OK").body(body.toResponseBody()).build()
+                }.build()
+            val repo = OnlineLyricsRepository(client, FakeDao(), mock<InnerTubeApi>())
+            val result = repo.lyricsFor(track) as OnlineLyricsResult.Found
+            assertThat(rank(result.lyrics)).isEqualTo(RANK_APPLE_SYLLABLE)
+
+            val saved = track.copy(id = "saved")
+            repo.save(saved.id, lineTimed)
+            val upgraded = repo.lyricsFor(saved, preferSyllables = true) as OnlineLyricsResult.Found
+            assertThat(rank(upgraded.lyrics)).isEqualTo(RANK_APPLE_SYLLABLE)
+            repo.pick(saved, lineTimed)
+            val manual = repo.lyricsFor(saved, preferSyllables = true) as OnlineLyricsResult.Found
+            assertThat(manual.lyrics).isEqualTo(lineTimed.withPicked(true))
+        }
 
     private fun offlineRepository(dao: LyricsCacheDao) =
         OnlineLyricsRepository(

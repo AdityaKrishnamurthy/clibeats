@@ -272,7 +272,9 @@ class WidgetUpdateCoordinator
                             flowOf<WidgetTrackLyrics?>(null)
                         } else {
                             flow {
-                                emit(WidgetTrackLyrics(track.id, loading = true))
+                                val cached =
+                                    if (track.providerId == LOCAL_PROVIDER) null else onlineLyrics.cached(track)
+                                emit(WidgetTrackLyrics(track.id, loading = cached == null, lyrics = cached))
                                 val lyrics = runCatching { lyricsFor(track) }.getOrNull()
                                 emit(WidgetTrackLyrics(track.id, loading = false, lyrics = lyrics))
                             }
@@ -408,7 +410,7 @@ class WidgetUpdateCoordinator
             if (track.providerId == LOCAL_PROVIDER) {
                 localLyrics.lyricsFor(track)
             } else {
-                (onlineLyrics.lyricsFor(track) as? OnlineLyricsResult.Found)?.lyrics
+                (onlineLyrics.lyricsFor(track, preferSyllables = true) as? OnlineLyricsResult.Found)?.lyrics
             }
 
         private val power by lazy { context.getSystemService(Context.POWER_SERVICE) as PowerManager }

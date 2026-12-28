@@ -270,12 +270,13 @@ class PlayerViewModel
                                 emit(track to LyricsState.Idle)
                                 return@transformLatest
                             }
-                            // Usually already fetched in the background: show it at once, with no loading flash.
+                            val cached = if (track.providerId == LOCAL_PROVIDER) null else onlineLyrics?.cached(track)
+                            if (cached != null) emit(track to loaded(cached))
                             val result =
                                 coroutineScope {
                                     val load = async { loadLyrics(track) }
                                     withTimeoutOrNull(INSTANT_MS) { load.await() } ?: run {
-                                        emit(track to LyricsState.Loading)
+                                        if (cached == null) emit(track to LyricsState.Loading)
                                         load.await()
                                     }
                                 }
@@ -290,7 +291,7 @@ class PlayerViewModel
                 return found?.let(::loaded) ?: LyricsState.None
             }
             val repo = onlineLyrics ?: return LyricsState.None
-            return when (val result = runCatching { repo.lyricsFor(track) }.getOrNull()) {
+            return when (val result = runCatching { repo.lyricsFor(track, preferSyllables = true) }.getOrNull()) {
                 is OnlineLyricsResult.Found -> loaded(result.lyrics)
                 OnlineLyricsResult.NotFound -> LyricsState.None
                 OnlineLyricsResult.Unreachable, null -> LyricsState.Offline

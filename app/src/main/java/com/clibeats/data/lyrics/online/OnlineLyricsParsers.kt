@@ -100,7 +100,10 @@ internal fun parseTtml(
                 cursor = span.range.last + 1
             }
             val text = words.joinedOr(decodeXml(stripTags(inner)))
-            LyricLine(start, end, text, if (wordTimed) words.trimEdges() else emptyList())
+            // Some TTML sources omit the Apple marker. Require distinct timings within the line.
+            val timed = words.trimEdges()
+            val hasTiming = wordTimed || timed.zipWithNext().any { (a, b) -> b.startMs > a.startMs }
+            LyricLine(start, end, text, if (hasTiming) timed else emptyList())
         }.toList()
     return syncedOrNull(lines, source)
 }
