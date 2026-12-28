@@ -103,10 +103,27 @@ internal object PlayerMediaBridge {
         )
     }
 
+    // Read the latest intent after any asynchronous lookup, including a pause or seek during recovery.
+    fun retryAtCurrentPosition(
+        player: ExoPlayer,
+        index: Int,
+        item: MediaItem,
+    ) {
+        val position = player.currentPosition.coerceAtLeast(0L)
+        val playWhenReady = player.playWhenReady
+        player.replaceMediaItem(index, item)
+        player.seekTo(index, position)
+        player.prepare()
+        player.playWhenReady = playWhenReady
+    }
+
+    fun isConnectionError(error: PlaybackException): Boolean =
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+
     fun isRetryableError(error: PlaybackException): Boolean =
         error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
-            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+            isConnectionError(error) ||
             error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
             error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION ||
             error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||

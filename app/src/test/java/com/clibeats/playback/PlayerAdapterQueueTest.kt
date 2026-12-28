@@ -4,6 +4,7 @@ package com.clibeats.playback
 
 import android.content.Context
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.clibeats.domain.model.RepeatMode
@@ -17,6 +18,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
@@ -46,6 +48,20 @@ class PlayerAdapterQueueTest {
             streamUrl = null,
             providerId = "local",
         )
+
+    @Test
+    fun connectionTimeout_retriesCurrentStreamWithoutSwitchingContainers() {
+        val listener = argumentCaptor<Player.Listener>()
+        verify(exoPlayer).addListener(listener.capture())
+        adapter.setQueue(listOf(track().copy(providerId = "youtube_music")))
+        val error = PlaybackException("timeout", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
+
+        listener.firstValue.onPlayerError(error)
+
+        verify(exoPlayer, times(2)).prepare()
+        verify(exoPlayer, never()).replaceMediaItem(any(), any())
+        verify(cacheManager, never()).preferAlternateFormat(any(), any())
+    }
 
     @Test
     fun setQueue_buildsMediaItemsFromTracksInOrder() {

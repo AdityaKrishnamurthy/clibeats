@@ -8,12 +8,19 @@ import com.clibeats.data.provider.youtube.PoTokenGenerator
 import com.clibeats.domain.model.Track
 import com.clibeats.domain.provider.MusicProvider
 import com.clibeats.domain.provider.ProviderRegistry
+import com.clibeats.domain.provider.ProviderResult
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doSuspendableAnswer
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -83,6 +90,28 @@ class StreamResolverTest {
 
             assertThat(resolved).isSameInstanceAs(fresh)
             verify(providerRegistry, never()).getProvider(any())
+        }
+
+    @Test
+    fun `a tap survives cancellation of the warmup it joined`() =
+        runTest {
+            whenever(providerRegistry.getProvider("youtube_music")).thenReturn(provider)
+            val started = CompletableDeferred<Unit>()
+            var attempts = 0
+            whenever(provider.stream("yt1")).doSuspendableAnswer {
+                if (++attempts == 1) {
+                    started.complete(Unit)
+                    awaitCancellation()
+                }
+                ProviderResult.Success("https://example.org/audio")
+            }
+            val warmup = launch { resolver.warmTracks(listOf(track()), prebufferCount = 0) }
+            started.await()
+            val playback = async { resolver.resolve(track()) }
+            yield()
+            warmup.cancel()
+            assertThat(playback.await().streamUrl).isEqualTo("https://example.org/audio")
+            assertThat(attempts).isEqualTo(2)
         }
 
     @Test

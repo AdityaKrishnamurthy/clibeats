@@ -44,7 +44,7 @@ object PlaybackModule {
     private const val BUFFER_FOR_PLAYBACK_MS = 100
 
     // After a stall, wait for 0.75 s of audio before resuming so playback recovers quickly without stuttering.
-    private const val BUFFER_AFTER_REBUFFER_MS = 750
+    private const val BUFFER_AFTER_REBUFFER_MS = 1_500
 
     @Provides
     @Singleton
@@ -68,7 +68,7 @@ object PlaybackModule {
         equalizer: PcmEqualizer,
         automix: AutomixFader,
     ): ExoPlayer {
-        // Start playback after 0.3s of audio instead of Media3's 2.5s default.
+        // Start quickly on first play, then build a larger cushion after a stall.
         val loadControl =
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
