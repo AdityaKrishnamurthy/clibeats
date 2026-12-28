@@ -2,9 +2,11 @@
 
 package com.clibeats.data.provider.youtube
 
+import com.clibeats.data.network.awaitText
 import com.clibeats.data.provider.dto.UserLocale
 import com.clibeats.domain.model.StreamTier
 import com.clibeats.util.DiagnosticLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -114,11 +116,8 @@ class VisionOsStreamResolver
                             .header("X-Goog-Api-Format-Version", "2")
                             .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
                             .build()
-                    okHttpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use null
-                        resp.body?.string()
-                    }
-                }.getOrNull()
+                    okHttpClient.newCall(req).awaitText()
+                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
             if (responseText.isNullOrBlank()) {
                 DiagnosticLogger.logPlayerResponse(traceId, CLIENT_NAME, "HTTP_ERROR")
@@ -169,7 +168,7 @@ class VisionOsStreamResolver
             }
         }
 
-        private fun fetchVisitorData(): String? =
+        private suspend fun fetchVisitorData(): String? =
             runCatching {
                 val bodyJson =
                     buildJsonObject {
@@ -184,13 +183,10 @@ class VisionOsStreamResolver
                         .header("X-Goog-Api-Format-Version", "2")
                         .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
                         .build()
-                okHttpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use null
-                    val raw = resp.body?.string() ?: return@use null
-                    val root = json.parseToJsonElement(raw).jsonObject
-                    root["responseContext"]?.jsonObject?.get("visitorData")?.jsonPrimitive?.contentOrNull
-                }
-            }.getOrNull()
+                val raw = okHttpClient.newCall(req).awaitText() ?: return@runCatching null
+                val root = json.parseToJsonElement(raw).jsonObject
+                root["responseContext"]?.jsonObject?.get("visitorData")?.jsonPrimitive?.contentOrNull
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
         private fun buildPlayerBody(
             videoId: String,
