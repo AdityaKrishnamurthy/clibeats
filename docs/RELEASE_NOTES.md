@@ -37,3 +37,5 @@ These are the defaults for a fresh install. Existing saved preferences may diffe
 **Wallpaper restoration.** With static lock art enabled, CLIBeats restores your chosen image after an eight-second pause, when playback ends or when you dismiss the app from Recents. If you choose a different wallpaper in Android, CLIBeats stops replacing it. If your phone only offers a combined Home and Lock destination for live wallpaper, use static lock art to keep Home unchanged.
 
 Thanks to @Omprakash-p06 for the playback stall investigation and recovery work in #49.
+
+[Earlier releases through 2.15.0](https://github.com/Omprakash-p06/clibeats/blob/main/docs/RELEASE_HISTORY.md)
