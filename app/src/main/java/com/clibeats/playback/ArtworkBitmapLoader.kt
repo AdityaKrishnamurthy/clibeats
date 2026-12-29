@@ -1,3 +1,5 @@
+@file:Suppress("ReturnCount")
+
 package com.clibeats.playback
 
 import android.content.Context
@@ -5,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
+import android.os.Build
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
@@ -16,6 +19,8 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.clibeats.R
+import com.clibeats.playback.lockscreen.ArtworkIntelligence
+import com.clibeats.playback.lockscreen.LockArtworkRenderer
 import com.clibeats.util.ARTWORK_FULL_PX
 import com.clibeats.util.ARTWORK_THUMB_PX
 import com.clibeats.util.artworkUrlFor
@@ -24,25 +29,28 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Artwork for the media notification, lock screen and Bluetooth displays, through the app's Coil
- * image cache (the same covers the lists and Now Playing already downloaded).
+ * Artwork for the native Android media notification card and MediaSession consumers, through the
+ * app's Coil image cache.
  *
- * Order: cached high-res → cached smaller cover (shown at once, high-res fetched in the background and
- * swapped in through [onBetterArtwork]) → download high-res → medium (480 px, always exists on YouTube,
- * where `maxresdefault` often doesn't) → thumbnail → the app logo. The notification never ends up
- * with no artwork (which Android shows as a plain coloured card).
+ * On Android 13+ (API 33+), SystemUI crops notification artwork into a wide landscape (~2:1) card.
+ * This loader delivers the original cover immediately with zero delay, then asynchronously runs the
+ * shared [ArtworkIntelligence] analysis once per unique cover (cancelling obsolete jobs on rapid
+ * skips) and swaps in a cleanly framed landscape composition via [onBetterArtwork].
  */
 @OptIn(UnstableApi::class)
 class ArtworkBitmapLoader(
     private val context: Context,
     private val imageLoader: ImageLoader,
-    /** The sharp cover for this source arrived after a smaller one was handed out. */
-    private val onBetterArtwork: (source: String) -> Unit,
+    private val artworkIntelligence: ArtworkIntelligence? = null,
+    /** Upgraded cover (higher resolution or smart-framed) landed after an initial bitmap was returned. */
+    private val onBetterArtwork: (source: String, tag: String) -> Unit,
 ) : BitmapLoader {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val logo: Bitmap by lazy {
@@ -58,22 +66,48 @@ class ArtworkBitmapLoader(
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = load(uri.toString())
 
     override fun loadBitmapFromMetadata(metadata: MediaMetadata): ListenableFuture<Bitmap>? {
-        metadata.artworkData?.let { return decodeBitmap(it) }
         val source = metadata.extras?.getString(ARTWORK_SOURCE_KEY) ?: metadata.artworkUri?.toString()
+        metadata.artworkData?.let { return loadEmbedded(source, it) }
         return source?.let(::load)
     }
 
-    // The card is rebuilt on every play, pause and seek and asks for the cover each time. Hand back the
-    // same cover (already loaded, so the card is drawn at once, in one pass) instead of loading it again,
-    // which posted the card twice per tap: first without the cover, then with it.
     @Volatile private var lastSource: String? = null
 
     @Volatile private var lastResult: ListenableFuture<Bitmap>? = null
+
+    @Volatile private var framingJob: Job? = null
+
+    private fun loadEmbedded(
+        source: String?,
+        data: ByteArray,
+    ): ListenableFuture<Bitmap> {
+        val key = source ?: "embedded:${data.size}:${data.contentHashCode()}"
+        synchronized(this) {
+            val cached = lastResult
+            if (key == lastSource && cached != null && !cached.isCancelled) return cached
+            framingJob?.cancel()
+            framingJob = null
+            val result = SettableFuture.create<Bitmap>()
+            lastSource = key
+            lastResult = result
+            scope.launch(Dispatchers.Default) {
+                val decoded = BitmapFactory.decodeByteArray(data, 0, data.size)
+                if (decoded != null) {
+                    deliverOrFrame(key, decoded, result)
+                } else {
+                    result.set(logo)
+                }
+            }
+            return result
+        }
+    }
 
     private fun load(source: String): ListenableFuture<Bitmap> {
         synchronized(this) {
             val cached = lastResult
             if (source == lastSource && cached != null && !cached.isCancelled) return cached
+            framingJob?.cancel()
+            framingJob = null
             val fresh = loadFresh(source)
             lastSource = source
             lastResult = fresh
@@ -92,24 +126,18 @@ class ArtworkBitmapLoader(
 
             val cachedFull = fetch(full, cacheOnly = true)
             if (cachedFull != null) {
-                result.set(cachedFull)
+                deliverOrFrame(source, cachedFull, result)
                 return@launch
             }
             val cachedSmaller = smaller.firstNotNullOfOrNull { fetch(it, cacheOnly = true) }
             if (cachedSmaller != null) {
-                // The lock screen and notification keep the first picture they get for a song (Media3 caches
-                // it by URI), so a later swap often never shows. Wait briefly for the high-res cover instead.
                 val sharp = withTimeoutOrNull(HIRES_WAIT_MS) { fetch(full, cacheOnly = false) }
-                result.set(sharp ?: cachedSmaller)
-                // Slow network: show the small one now and still try to swap the high-res in when it lands.
+                val immediate = sharp ?: cachedSmaller
+                deliverOrFrame(source, immediate, result)
                 if (sharp == null) {
                     val late = fetch(full, cacheOnly = false)
                     if (late != null) {
-                        // Later redraws of this song use the sharp cover straight away.
-                        synchronized(this@ArtworkBitmapLoader) {
-                            if (lastSource == source) lastResult = Futures.immediateFuture(late)
-                        }
-                        onBetterArtwork(source)
+                        upgradeWithHighRes(source, late)
                     }
                 }
                 return@launch
@@ -118,9 +146,10 @@ class ArtworkBitmapLoader(
                 withTimeoutOrNull(DOWNLOAD_TIMEOUT_MS) {
                     fetch(full, cacheOnly = false) ?: smaller.firstNotNullOfOrNull { fetch(it, cacheOnly = false) }
                 }
-            result.set(downloaded ?: logo)
-            // No cover (offline, slow network): try again on the next redraw instead of keeping the logo.
-            if (downloaded == null) {
+            if (downloaded != null) {
+                deliverOrFrame(source, downloaded, result)
+            } else {
+                result.set(logo)
                 synchronized(this@ArtworkBitmapLoader) {
                     if (lastSource == source) lastResult = null
                 }
@@ -128,6 +157,90 @@ class ArtworkBitmapLoader(
         }
         return result
     }
+
+    private suspend fun deliverOrFrame(
+        source: String,
+        original: Bitmap,
+        result: SettableFuture<Bitmap>,
+    ) {
+        val intel = artworkIntelligence
+        if (intel == null || !shouldFrameForLandscapeCard()) {
+            result.set(original)
+            return
+        }
+        // Fast path: if this cover was already analyzed (e.g. by lock-screen or earlier play), frame immediately.
+        val cachedHint = intel.cached(source)
+        if (cachedHint != null) {
+            val framed =
+                withContext(Dispatchers.Default) {
+                    runCatching { LockArtworkRenderer.renderNotificationArtwork(original, cachedHint).bitmap }
+                        .getOrNull()
+                }
+            result.set(framed ?: original)
+            return
+        }
+        // Zero-delay path: show the normal artwork immediately and frame asynchronously off-thread.
+        result.set(original)
+        scheduleAsyncFraming(source, original, intel)
+    }
+
+    private suspend fun upgradeWithHighRes(
+        source: String,
+        highRes: Bitmap,
+    ) {
+        val intel = artworkIntelligence
+        if (intel == null || !shouldFrameForLandscapeCard()) {
+            synchronized(this) {
+                if (lastSource == source) lastResult = Futures.immediateFuture(highRes)
+            }
+            onBetterArtwork(source, TAG_SHARP)
+            return
+        }
+        val framed =
+            runCatching {
+                val hint = intel.analyze(source, highRes)
+                withContext(Dispatchers.Default) {
+                    LockArtworkRenderer.renderNotificationArtwork(highRes, hint).bitmap
+                }
+            }.getOrNull() ?: highRes
+        synchronized(this) {
+            if (lastSource != source) return
+            lastResult = Futures.immediateFuture(framed)
+        }
+        onBetterArtwork(source, TAG_FRAMED)
+    }
+
+    private fun scheduleAsyncFraming(
+        source: String,
+        original: Bitmap,
+        intel: ArtworkIntelligence,
+    ) {
+        framingJob?.cancel()
+        framingJob =
+            scope.launch(Dispatchers.Default) {
+                val framed =
+                    runCatching {
+                        val hint = intel.analyze(source, original)
+                        LockArtworkRenderer.renderNotificationArtwork(original, hint).bitmap
+                    }.getOrNull() ?: return@launch
+                val stillCurrent =
+                    synchronized(this@ArtworkBitmapLoader) {
+                        if (lastSource != source) {
+                            false
+                        } else {
+                            lastResult = Futures.immediateFuture(framed)
+                            true
+                        }
+                    }
+                if (stillCurrent) {
+                    onBetterArtwork(source, TAG_FRAMED)
+                } else if (!framed.isRecycled) {
+                    framed.recycle()
+                }
+            }
+    }
+
+    private fun shouldFrameForLandscapeCard(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     /** Loads [url] through Coil as a software bitmap (notifications can't use hardware bitmaps). */
     private suspend fun fetch(
@@ -149,6 +262,8 @@ class ArtworkBitmapLoader(
     companion object {
         /** MediaMetadata extra holding the track's original artwork URL (sizes are derived from it). */
         const val ARTWORK_SOURCE_KEY = "com.clibeats.ARTWORK_SOURCE"
+        const val TAG_SHARP = "hq"
+        const val TAG_FRAMED = "framed"
         private const val MEDIUM_PX = 480
         private const val NOTIFICATION_PX = 720
         private const val LOGO_PX = 256

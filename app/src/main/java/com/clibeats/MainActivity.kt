@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -57,15 +56,14 @@ import com.clibeats.presentation.theme.ThemeViewModel
 import com.clibeats.presentation.update.UpdatePrompt
 import com.clibeats.presentation.update.UpdateViewModel
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 import kotlin.math.abs
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var incomingLinks: IncomingLinks
+
+    @Inject lateinit var lockWallpaperController: com.clibeats.playback.lockscreen.LockWallpaperController
 
     private var openNowPlayingRequested by mutableStateOf(false)
 
@@ -104,6 +102,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        lockWallpaperController.onAppReopened()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -148,14 +151,11 @@ private fun AppContent(
     val tabs = MainTab.entries
     val pagerState = rememberPagerState(initialPage = router.activeTab.ordinal) { tabs.size }
     val stateHolder = rememberSaveableStateHolder()
-    val scope = rememberCoroutineScope()
 
     var focusSearch by remember { mutableStateOf(false) }
     // Double-tap can arrive while the pager is still sliding from Home; focus once Search settles.
     var pendingSearchFocus by remember { mutableStateOf(false) }
-    var toggleSearchSource by remember { mutableStateOf(false) }
     var lastSearchTapAt by remember { mutableLongStateOf(0L) }
-    var pendingSearchToggle by remember { mutableStateOf<Job?>(null) }
     var toggleHomeSource by remember { mutableStateOf(false) }
     var toggleLibraryMode by remember { mutableStateOf(false) }
     var settingsToList by remember { mutableStateOf(false) }
@@ -164,10 +164,7 @@ private fun AppContent(
     // it started from must not switch the tab back (that left you stuck on Search after tapping Library).
     var pagerTarget by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(router.activeTab) {
-        // A pending single-tap source toggle must not fire after leaving Search.
         if (router.activeTab != MainTab.SEARCH) {
-            pendingSearchToggle?.cancel()
-            pendingSearchToggle = null
             pendingSearchFocus = false
         }
         val target = router.activeTab.ordinal
@@ -199,27 +196,17 @@ private fun AppContent(
 
     val onTabSelected: (MainTab) -> Unit = { tab ->
         if (tab != MainTab.SEARCH) pendingSearchFocus = false
-        val wasAtRoot = router.activeTab == tab && router.isAtTabRoot(tab)
         val reTapAtRoot = router.selectTab(tab)
         if (tab == MainTab.SEARCH) {
             val now = SystemClock.uptimeMillis()
             val doubleTap = now - lastSearchTapAt < DOUBLE_TAP_MS
             lastSearchTapAt = now
-            pendingSearchToggle?.cancel()
-            pendingSearchToggle = null
-            when {
-                doubleTap ->
-                    if (pagerState.currentPage == MainTab.SEARCH.ordinal && !pagerState.isScrollInProgress) {
-                        focusSearch = true
-                    } else {
-                        pendingSearchFocus = true
-                    }
-                wasAtRoot ->
-                    pendingSearchToggle =
-                        scope.launch {
-                            delay(DOUBLE_TAP_MS)
-                            toggleSearchSource = true
-                        }
+            if (doubleTap) {
+                if (pagerState.currentPage == MainTab.SEARCH.ordinal && !pagerState.isScrollInProgress) {
+                    focusSearch = true
+                } else {
+                    pendingSearchFocus = true
+                }
             }
         } else if (reTapAtRoot) {
             when (tab) {
@@ -282,12 +269,22 @@ private fun AppContent(
             onDismiss = gesturesViewModel::playlistPicked,
         )
     }
+    val songActions: com.clibeats.presentation.component.TrackActionsViewModel = hiltViewModel()
     val gestures by gesturesViewModel.gestures.collectAsStateWithLifecycle()
     CompositionLocalProvider(
         LocalAppNavigator provides { next -> router.navigate(next) },
         com.clibeats.presentation.component.LocalGestureSettings provides gestures,
+        com.clibeats.presentation.component.LocalSecondarySwipe provides songActions::perform,
     ) {
+        val library: com.clibeats.presentation.library.LibraryViewModel = hiltViewModel()
+        val playlists: com.clibeats.presentation.playlist.PlaylistViewModel = hiltViewModel()
         MainLayout(
+            onViewPlaylist = { id ->
+                router.selectTab(MainTab.LIBRARY)
+                if (!router.isAtTabRoot()) router.selectTab(MainTab.LIBRARY)
+                library.setMode(com.clibeats.presentation.library.LibraryMode.PLAYLISTS)
+                playlists.selectPlaylist(id)
+            },
             activeTab = router.activeTab,
             onTabSelected = onTabSelected,
             onQueueClick = {
@@ -323,8 +320,6 @@ private fun AppContent(
                                     SearchScreen(
                                         focusRequested = focusSearch,
                                         onFocusHandled = { focusSearch = false },
-                                        toggleSourceRequested = toggleSearchSource,
-                                        onToggleSourceHandled = { toggleSearchSource = false },
                                     )
                                 AppRoute.Library ->
                                     LibraryScreen(
