@@ -250,13 +250,13 @@ private fun Modifier.playerBarSwipe(
     onPrevious: () -> Unit,
 ): Modifier {
     val settings = LocalGestureSettings.current
-    if (!settings.playerSwipeToSkip) return this
+    if (!settings.miniPlayerSwipe) return this
     val haptics = LocalHapticFeedback.current
     val swipeNext by rememberUpdatedState(onNext)
     val swipePrevious by rememberUpdatedState(onPrevious)
     var swipeOffset by remember { mutableFloatStateOf(0f) }
     val gesture =
-        Modifier.pointerInput(settings.playerSwipeToSkip, settings.reversePlayerSwipe) {
+        Modifier.pointerInput(settings.miniPlayerSwipe) {
             val threshold = SWIPE_THRESHOLD_DP.dp.toPx()
             var crossed = false
             detectHorizontalDragGestures(
@@ -267,9 +267,9 @@ private fun Modifier.playerBarSwipe(
                 onDragEnd = {
                     when {
                         swipeOffset >= threshold ->
-                            if (settings.reversePlayerSwipe) swipeNext() else swipePrevious()
+                            swipePrevious()
                         swipeOffset <= -threshold ->
-                            if (settings.reversePlayerSwipe) swipePrevious() else swipeNext()
+                            swipeNext()
                     }
                     swipeOffset = 0f
                 },

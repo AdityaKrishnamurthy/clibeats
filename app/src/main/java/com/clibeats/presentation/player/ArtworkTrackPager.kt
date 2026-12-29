@@ -35,7 +35,6 @@ fun ArtworkTrackPager(
     swipeEnabled: Boolean,
     onSelectQueueIndex: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    reverseSwipe: Boolean = false,
     artworkContent: @Composable (track: Track, isActive: Boolean) -> Unit,
 ) {
     if (queue.isEmpty()) return
@@ -81,7 +80,6 @@ fun ArtworkTrackPager(
         state = pagerState,
         modifier = modifier.fillMaxSize(),
         userScrollEnabled = swipeEnabled && queue.size > 1,
-        reverseLayout = reverseSwipe,
         // Pre-compose both neighbours, so the cover is already in memory when a drag begins.
         beyondViewportPageCount = 1,
         pageSpacing = PAGE_SPACING,

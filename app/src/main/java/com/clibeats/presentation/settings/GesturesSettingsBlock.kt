@@ -28,7 +28,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,10 +42,27 @@ internal fun GesturesSettingsBlock(viewModel: GesturesViewModel = hiltViewModel(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GesturesHeader(isDefault = gestures == GestureSettings(), onReset = viewModel::reset)
-        SettingsPanel {
-            GestureSwipeRows(gestures = gestures, onUpdate = viewModel::update)
-            GestureDivider()
-            GestureScreenRows(gestures = gestures, onUpdate = viewModel::update)
+        SettingsPanel(label = "Song gestures") {
+            SettingsSwitchRow(
+                icon = null,
+                title = "Drag for two actions",
+                summary = "Off: swipe once per direction. On: drag 25% or 50% and release on the action you want.",
+                checked = gestures.dragSongs,
+                onCheckedChange = { enabled -> viewModel.update { it.copy(dragSongs = enabled) } },
+            )
+        }
+        SongDirection(gestures, right = true, onUpdate = viewModel::update)
+        SongDirection(gestures, right = false, onUpdate = viewModel::update)
+        SettingsPanel(label = "Queue") {
+            SwipeActionRow("Swipe right", gestures.queueSwipeRight, SwipeAction.QUEUE_CHOICES) { picked ->
+                viewModel.update { it.copy(queueSwipeRight = picked) }
+            }
+        }
+        SettingsPanel(label = "Album art & mini player") {
+            PlayerSwipeRows(gestures, viewModel::update)
+        }
+        SettingsPanel(label = "Navigation") {
+            GestureScreenRows(gestures, viewModel::update)
         }
     }
 }
@@ -85,36 +101,49 @@ private fun GesturesHeader(
 }
 
 @Composable
-private fun GestureSwipeRows(
+private fun SongDirection(
+    gestures: GestureSettings,
+    right: Boolean,
+    onUpdate: ((GestureSettings) -> GestureSettings) -> Unit,
+) {
+    val first = if (right) gestures.songSwipeRight else gestures.songSwipeLeft
+    val second = if (right) gestures.secondaryRight else gestures.secondaryLeft
+    SettingsPanel(label = if (right) "Songs · Swipe right →" else "Songs · Swipe left ←") {
+        val title = if (gestures.dragSongs) "Short · 25%" else "Single swipe"
+        SwipeActionRow(title, first, SwipeAction.SONG_CHOICES) { picked ->
+            onUpdate { if (right) it.copy(songSwipeRight = picked) else it.copy(songSwipeLeft = picked) }
+        }
+        if (gestures.dragSongs && first != SwipeAction.OFF) {
+            GestureDivider()
+            val secondTitle = "Long · 50%"
+            SwipeActionRow(secondTitle, second, SwipeAction.SONG_CHOICES) { picked ->
+                onUpdate { if (right) it.copy(secondaryRight = picked) else it.copy(secondaryLeft = picked) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerSwipeRows(
     gestures: GestureSettings,
     onUpdate: ((GestureSettings) -> GestureSettings) -> Unit,
 ) {
-    SwipeActionRow(
-        title = "Swipe song right",
-        summary = "Action when swiping a song row right",
-        action = gestures.songSwipeRight,
-        choices = SwipeAction.SONG_CHOICES,
-    ) { action ->
-        onUpdate { it.copy(songSwipeRight = action) }
-    }
+    val directions = "← Swipe left for the next song\n→ Swipe right for the previous song"
+    SettingsSwitchRow(
+        icon = null,
+        title = "Swipe on album art",
+        summary = directions,
+        checked = gestures.artworkSwipe,
+        onCheckedChange = { enabled -> onUpdate { it.copy(artworkSwipe = enabled) } },
+    )
     GestureDivider()
-    SwipeActionRow(
-        title = "Swipe song left",
-        summary = "Action when swiping a song row left",
-        action = gestures.songSwipeLeft,
-        choices = SwipeAction.SONG_CHOICES,
-    ) { action ->
-        onUpdate { it.copy(songSwipeLeft = action) }
-    }
-    GestureDivider()
-    SwipeActionRow(
-        title = "Queue: swipe right",
-        summary = "Action when swiping a track in the Queue",
-        action = gestures.queueSwipeRight,
-        choices = SwipeAction.QUEUE_CHOICES,
-    ) { action ->
-        onUpdate { it.copy(queueSwipeRight = action) }
-    }
+    SettingsSwitchRow(
+        icon = null,
+        title = "Swipe on mini player",
+        summary = directions,
+        checked = gestures.miniPlayerSwipe,
+        onCheckedChange = { enabled -> onUpdate { it.copy(miniPlayerSwipe = enabled) } },
+    )
 }
 
 @Composable
@@ -132,34 +161,18 @@ private fun GestureScreenRows(
     GestureDivider()
     SettingsSwitchRow(
         icon = null,
-        title = "Now Playing: swipe down",
-        summary = "Drag down on Now Playing to close it",
+        title = "Now Playing: Swipe down",
+        summary = "Minimize the player",
         checked = gestures.nowPlayingSwipeDown,
         onCheckedChange = { enabled -> onUpdate { it.copy(nowPlayingSwipeDown = enabled) } },
     )
     GestureDivider()
     SettingsSwitchRow(
         icon = null,
-        title = "Now Playing: swipe up",
-        summary = "Switch between cover art and lyrics",
+        title = "Now Playing: Swipe up",
+        summary = "Switch between album art and lyrics",
         checked = gestures.nowPlayingSwipeUp,
         onCheckedChange = { enabled -> onUpdate { it.copy(nowPlayingSwipeUp = enabled) } },
-    )
-    GestureDivider()
-    SettingsSwitchRow(
-        icon = null,
-        title = "Swipe to skip songs",
-        summary = "Swipe the cover or mini player left / right for next / previous",
-        checked = gestures.playerSwipeToSkip,
-        onCheckedChange = { enabled -> onUpdate { it.copy(playerSwipeToSkip = enabled) } },
-    )
-    GestureDivider()
-    SettingsSwitchRow(
-        icon = null,
-        title = "Reverse player swipe",
-        summary = "Swipe right for the next song, left for the previous",
-        checked = gestures.reversePlayerSwipe,
-        onCheckedChange = { enabled -> onUpdate { it.copy(reversePlayerSwipe = enabled) } },
     )
 }
 
@@ -172,7 +185,6 @@ private fun GestureDivider() {
 @Composable
 private fun SwipeActionRow(
     title: String,
-    summary: String,
     action: SwipeAction,
     choices: List<SwipeAction>,
     onPick: (SwipeAction) -> Unit,
@@ -183,38 +195,27 @@ private fun SwipeActionRow(
     val borderColor = if (active) accent else MaterialTheme.colorScheme.outlineVariant
     val labelColor = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant
 
-    // Title and the picked action on one line, the explanation under them at full width, so neither the
-    // sentence nor the action's label gets squeezed onto a second line.
-    Column(
-        modifier = Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { open = true }.padding(vertical = 2.dp),
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { open = true }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(end = 12.dp),
-            )
-            SwipeActionDropdown(
-                open = open,
-                action = action,
-                choices = choices,
-                borderColor = borderColor,
-                labelColor = labelColor,
-                onDismiss = { open = false },
-                onPick = {
-                    open = false
-                    onPick(it)
-                },
-            )
-        }
         Text(
-            text = summary,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 2.dp),
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
+        SwipeActionDropdown(
+            open = open,
+            action = action,
+            choices = choices,
+            borderColor = borderColor,
+            labelColor = labelColor,
+            onDismiss = { open = false },
+            onPick = {
+                open = false
+                onPick(it)
+            },
         )
     }
 }
@@ -236,8 +237,6 @@ private fun SwipeActionDropdown(
             text = "[ ${action.label} ▾ ]",
             style = MaterialTheme.typography.labelMedium,
             color = labelColor,
-            maxLines = 1,
-            softWrap = false,
             modifier =
                 Modifier
                     .border(1.dp, borderColor, SettingsShape)
@@ -259,8 +258,6 @@ private fun SwipeActionDropdown(
                             text = if (chosen) "● ${option.label}" else "  ${option.label}",
                             style = MaterialTheme.typography.labelMedium,
                             color = if (chosen) accent else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
                         )
                     },
                     onClick = { onPick(option) },
