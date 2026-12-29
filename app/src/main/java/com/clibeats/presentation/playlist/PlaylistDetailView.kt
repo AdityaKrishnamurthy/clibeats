@@ -324,6 +324,7 @@ fun PlaylistDetailView(
             onClick: () -> Unit,
             actions: (@Composable () -> Unit)?,
         ) = SongTableRow(
+            swipeTrack = track,
             trackTitle = track.title,
             artist = track.artist,
             duration = formatDuration(track.durationMs),

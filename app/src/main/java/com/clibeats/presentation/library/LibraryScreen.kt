@@ -286,6 +286,7 @@ private fun TracksList(
         }
         itemsIndexed(items = tracks, key = { _, track -> track.id }) { index, track ->
             SongTableRow(
+                swipeTrack = track,
                 trackTitle = track.title,
                 artist = track.artist,
                 duration = formatDuration(track.durationMs),

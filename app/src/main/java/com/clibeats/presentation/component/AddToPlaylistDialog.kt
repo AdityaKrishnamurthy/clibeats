@@ -46,6 +46,7 @@ class AddToPlaylistViewModel
     @Inject
     constructor(
         private val playlistRepository: PlaylistRepository,
+        private val notices: Notices = Notices(),
     ) : ViewModel() {
         /** Only app playlists: local M3U/PLS mirrors are read-only. */
         val appPlaylists: StateFlow<List<Playlist>> =
@@ -58,7 +59,7 @@ class AddToPlaylistViewModel
             playlistId: String,
         ) {
             viewModelScope.launch {
-                tracks.forEach { runCatching { playlistRepository.addTrackToPlaylist(playlistId, it) } }
+                notices.addSongs(playlistRepository, tracks, playlistId)
             }
         }
 
@@ -68,10 +69,7 @@ class AddToPlaylistViewModel
         ) {
             if (name.isBlank()) return
             viewModelScope.launch {
-                runCatching {
-                    val id = playlistRepository.createAppPlaylist(name.trim(), emptyList())
-                    tracks.forEach { playlistRepository.addTrackToPlaylist(id, it) }
-                }
+                notices.addSongs(playlistRepository, tracks, newName = name)
             }
         }
     }

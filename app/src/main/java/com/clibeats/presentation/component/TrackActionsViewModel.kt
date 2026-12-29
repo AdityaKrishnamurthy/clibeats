@@ -74,63 +74,52 @@ class TrackActionsViewModel
 
         /** Selected songs: download the ones not downloaded yet (they show in Downloaded at once, greyed out). */
         fun downloadAll(tracks: List<Track>) {
-            val have = downloadedTrackIds.value
-            val todo = tracks.filter { it.id !in have && it.providerId != "local" }
-            if (todo.isEmpty()) {
-                notices.show("Already downloaded")
-                return
-            }
-            downloadManager.downloadAll(todo)
-            notices.show("Downloading ${todo.size} ${if (todo.size == 1) "song" else "songs"}")
+            viewModelScope.launch { notices.download(downloadManager, tracks) }
         }
 
-        /** Selected songs, in order, after the songs already queued. */
-        fun addAllToQueue(tracks: List<Track>) {
-            tracks.forEach(playbackRepository::addToQueue)
-            notices.show("Added ${tracks.size} to queue")
-        }
+        fun addAllToQueue(tracks: List<Track>) = enqueue(tracks, next = false)
 
-        /** Selected songs: right after the song playing now, keeping their order. */
-        fun playAllNext(tracks: List<Track>) {
-            // Each one goes straight after the current song, so add them last to first.
-            tracks.asReversed().forEach(playbackRepository::playNext)
-            notices.show(if (tracks.size == 1) "Playing next" else "Playing ${tracks.size} songs next")
-        }
+        fun playAllNext(tracks: List<Track>) = enqueue(tracks, next = true)
 
-        /** Selected songs: add all to ♥ Favorites. */
         fun favoriteAll(tracks: List<Track>) {
-            viewModelScope.launch {
-                tracks.forEach { runCatching { libraryRepository.addToFavorites(it) } }
-                notices.show("♥ Added ${tracks.size} to favorites")
+            viewModelScope.launch { notices.favorites(libraryRepository, tracks) }
+        }
+
+        fun favorite(track: Track) = favoriteAll(listOf(track))
+
+        fun addToQueue(track: Track) = addAllToQueue(listOf(track))
+
+        fun playNext(track: Track) = playAllNext(listOf(track))
+
+        private fun enqueue(
+            tracks: List<Track>,
+            next: Boolean,
+        ) {
+            if (tracks.isEmpty()) return
+            // Distinct instances identify only this insertion, even when the same song is already queued.
+            val inserted = tracks.map { it.copy() }
+            if (next) {
+                inserted.asReversed().forEach(playbackRepository::playNext)
+            } else {
+                inserted.forEach(playbackRepository::addToQueue)
+            }
+            val count = if (tracks.size == 1) "" else " ${tracks.size} songs"
+            notices.undo(if (next) "Playing$count next" else "Added$count to queue") {
+                val queue = playbackRepository.queueState.value
+                val indices = queue.indices.filter { i -> inserted.any { it === queue[i] } }
+                if (indices.size == inserted.size && playbackRepository.playbackState.value.currentIndex !in indices) {
+                    indices.asReversed().forEach(playbackRepository::removeFromQueue)
+                } else {
+                    notices.show("Queue changed · can't undo")
+                }
             }
         }
 
-        fun favorite(track: Track) {
-            viewModelScope.launch {
-                runCatching { libraryRepository.addToFavorites(track) }
-                    .onSuccess { notices.show("♥ Added to favorites") }
-            }
-        }
-
-        fun addToQueue(track: Track) {
-            playbackRepository.addToQueue(track)
-            notices.show("Added to queue")
-        }
-
-        fun playNext(track: Track) {
-            playbackRepository.playNext(track)
-            notices.show("Playing next")
-        }
-
-        fun download(track: Track) {
-            downloadManager.downloadTrack(track)
-            notices.show("Downloading \u201c${track.title}\u201d")
-        }
+        fun download(track: Track) = downloadAll(listOf(track))
 
         fun removeDownload(track: Track) {
             viewModelScope.launch {
-                downloadManager.deleteDownload(track.id)
-                notices.show("Removed download")
+                notices.confirm("Removed download") { downloadManager.deleteDownload(track.id) }
             }
         }
 

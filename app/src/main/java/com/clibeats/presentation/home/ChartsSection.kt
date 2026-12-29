@@ -2,7 +2,6 @@
 
 package com.clibeats.presentation.home
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -35,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -209,6 +207,7 @@ internal fun FeedMessage(
 @Composable
 internal fun OpenedCollectionView(
     opened: OpenedCollection,
+    onRetry: () -> Unit,
     onBack: () -> Unit,
     onPlay: (tracks: List<Track>, index: Int, source: String) -> Unit,
     onSave: (name: String, tracks: List<Track>) -> Unit,
@@ -218,7 +217,6 @@ internal fun OpenedCollectionView(
     onSongMenu: (Track) -> Unit,
 ) {
     BackHandler(onBack = onBack)
-    val context = LocalContext.current
     var bulkAddTracks by remember { mutableStateOf<List<Track>?>(null) }
     bulkAddTracks?.let { AddToPlaylistDialog(tracks = it, onDismiss = { bulkAddTracks = null }) }
     val selection =
@@ -233,12 +231,7 @@ internal fun OpenedCollectionView(
             )
         }
     val tracks = opened.tracks.orEmpty()
-    val kind =
-        when (opened.item.kind) {
-            CollectionKind.PLAYLIST -> "Playlist"
-            CollectionKind.ALBUM -> "Album"
-            CollectionKind.ARTIST -> "Artist"
-        }
+    val kind = collectionKind(opened)
     val subtitle =
         when {
             opened.progress != null -> "$kind · ${tracks.size} songs · ${opened.progress}"
@@ -251,7 +244,7 @@ internal fun OpenedCollectionView(
         tracks = tracks,
         emptyText =
             when {
-                opened.failed -> "Couldn't load this ${kind.lowercase()}. Check the connection and open it again."
+                opened.failed -> "Couldn't load this ${kind.lowercase()}. Check your connection."
                 opened.progress != null -> "Finding the chart's songs on YouTube Music…"
                 opened.tracks == null -> "Loading songs…"
                 else -> "No songs here."
@@ -264,7 +257,9 @@ internal fun OpenedCollectionView(
         onSwipeLeft = trackActions::swipeLeft,
         selection = selection,
         headerActions =
-            if (tracks.isEmpty()) {
+            if (opened.failed) {
+                listOf("[ RETRY ]" to onRetry)
+            } else if (tracks.isEmpty()) {
                 emptyList()
             } else {
                 listOf(
@@ -272,8 +267,6 @@ internal fun OpenedCollectionView(
                     "[ ⤨ SHUFFLE ]" to { onPlay(tracks.shuffled(), 0, opened.title) },
                     "[ + SAVE ]" to {
                         onSave(opened.title, tracks)
-                        val note = "Saved “${opened.title}” to your playlists"
-                        Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
                     },
                 )
             },
@@ -285,3 +278,10 @@ internal fun OpenedCollectionView(
 
 private val CARD_DP: Dp = 144.dp
 private const val CARD_ART_PX = 480
+
+private fun collectionKind(opened: OpenedCollection): String =
+    when (opened.item.kind) {
+        CollectionKind.PLAYLIST -> "Playlist"
+        CollectionKind.ALBUM -> "Album"
+        CollectionKind.ARTIST -> "Artist"
+    }

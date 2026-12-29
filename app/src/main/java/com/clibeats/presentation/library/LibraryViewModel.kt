@@ -9,6 +9,7 @@ import com.clibeats.domain.model.Track
 import com.clibeats.domain.repository.HistoryRepository
 import com.clibeats.domain.repository.PlaybackRepository
 import com.clibeats.domain.repository.SongRepository
+import com.clibeats.presentation.component.Notices
 import com.clibeats.presentation.playlist.PlaylistViewMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -46,6 +47,7 @@ class LibraryViewModel
         private val playbackRepository: PlaybackRepository,
         private val appPreferences: AppPreferences? = null,
         private val historyRepository: HistoryRepository? = null,
+        private val notices: Notices = Notices(),
     ) : ViewModel() {
         private val _mode = MutableStateFlow(LibraryMode.TRACKS)
         val mode: StateFlow<LibraryMode> = _mode.asStateFlow()
@@ -170,7 +172,11 @@ class LibraryViewModel
 
         /** Clears the Library's played online list only; Home "Recently played" keeps its own. */
         fun clearPlayedHistory() {
-            viewModelScope.launch { appPreferences?.setLibraryHistoryClearedAt(System.currentTimeMillis()) }
+            viewModelScope.launch {
+                notices.confirm(
+                    "Play history cleared",
+                ) { appPreferences?.setLibraryHistoryClearedAt(System.currentTimeMillis()) }
+            }
         }
 
         fun setMode(mode: LibraryMode) {

@@ -38,6 +38,20 @@ interface PlaylistDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addSongToPlaylist(crossRef: PlaylistSongCrossRef)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNewSong(crossRef: PlaylistSongCrossRef): Long
+
+    @androidx.room.Transaction
+    suspend fun appendSong(
+        playlistId: String,
+        songId: String,
+    ): Boolean {
+        val row = insertNewSong(PlaylistSongCrossRef(playlistId, songId, nextPosition(playlistId)))
+        if (row == -1L) return false
+        refreshTrackCount(playlistId)
+        return true
+    }
+
     @Query("DELETE FROM playlist_song_cross_ref WHERE playlist_id = :playlistId AND song_id = :songId")
     suspend fun removeSongFromPlaylist(
         playlistId: String,
@@ -118,6 +132,7 @@ interface PlaylistDao {
         songIds.forEachIndexed { index, songId ->
             addSongToPlaylist(PlaylistSongCrossRef(playlistId, songId, index))
         }
+        refreshTrackCount(playlistId)
     }
 }
 

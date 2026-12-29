@@ -90,16 +90,13 @@ class PlaylistRepositoryImpl
         override suspend fun addTrackToPlaylist(
             playlistId: String,
             track: Track,
-        ) {
-            if (isReadOnly(playlistId)) return
+        ): Boolean {
+            check(!isReadOnly(playlistId))
             // The cross-ref has a FK on songs.id; search results aren't in the songs table yet.
             // Persist without the (expiring) stream URL; it is re-resolved at playback.
             val storable = if (track.streamUrl?.contains("expire") == true) track.copy(streamUrl = null) else track
             songDao?.upsertAll(listOf(storable.toEntity()))
-            playlistDao.addSongToPlaylist(
-                PlaylistSongCrossRef(playlistId, track.id, playlistDao.nextPosition(playlistId)),
-            )
-            playlistDao.refreshTrackCount(playlistId)
+            return playlistDao.appendSong(playlistId, track.id)
         }
 
         override suspend fun createAppPlaylist(
@@ -142,7 +139,7 @@ class PlaylistRepositoryImpl
             imageUri: String,
         ) {
             if (isReadOnly(playlistId)) return
-            val stored = coverStore.save(playlistId, imageUri) ?: return
+            val stored = checkNotNull(coverStore.save(playlistId, imageUri))
             playlistDao.updateArtworkUrl(playlistId, stored)
         }
     }
