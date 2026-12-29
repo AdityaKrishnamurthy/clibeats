@@ -15,4 +15,5 @@ data class SettingsUiState(
     val widgetStyle: WidgetStyle = WidgetStyle.LIQUID_GLASS,
     val widgetOpacityPercent: Int? = null,
     val animatedCovers: Boolean = true,
+    val animatedBackground: Boolean = true,
 )

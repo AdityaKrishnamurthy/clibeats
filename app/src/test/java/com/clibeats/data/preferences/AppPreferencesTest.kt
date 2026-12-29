@@ -88,6 +88,10 @@ class AppPreferencesTest {
             appPreferences.setLibrarySort(albums = true, "A_TO_Z")
             appPreferences.setGestures(
                 com.clibeats.domain.model.GestureSettings(
+                    artworkSwipe = false,
+                    miniPlayerSwipe = true,
+                    secondaryRight = com.clibeats.domain.model.SwipeAction.FAVORITE,
+                    secondaryLeft = com.clibeats.domain.model.SwipeAction.OFF,
                     songSwipeRight = com.clibeats.domain.model.SwipeAction.PLAY_NEXT,
                     tabSwipe = false,
                 ),
@@ -107,8 +111,24 @@ class AppPreferencesTest {
             assertEquals("A_TO_Z", other.libraryAlbumSort.first())
             val gestures = other.gestures.first()
             assertEquals(com.clibeats.domain.model.SwipeAction.PLAY_NEXT, gestures.songSwipeRight)
+            assertEquals(false, gestures.artworkSwipe)
+            assertEquals(true, gestures.miniPlayerSwipe)
+            assertEquals(com.clibeats.domain.model.SwipeAction.FAVORITE, gestures.secondaryRight)
+            assertEquals(com.clibeats.domain.model.SwipeAction.OFF, gestures.secondaryLeft)
             assertEquals(false, gestures.tabSwipe)
             assertEquals(false, other.onboardingDone.first())
+        }
+
+    @Test
+    fun artworkDefaultsOnAndChoicesAreIndependent() =
+        runTest {
+            assertEquals(true, appPreferences.animatedBackground.first())
+            assertEquals(true, appPreferences.lockMotion.first())
+            appPreferences.setLockMotion(false)
+            assertEquals(false, appPreferences.lockMotion.first())
+            assertEquals(true, appPreferences.animatedBackground.first())
+            appPreferences.setAnimatedBackground(false)
+            assertEquals(false, appPreferences.animatedBackground.first())
         }
 
     @Test

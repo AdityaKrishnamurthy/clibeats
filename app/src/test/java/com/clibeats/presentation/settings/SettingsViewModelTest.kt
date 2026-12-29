@@ -52,6 +52,7 @@ class SettingsViewModelTest {
         whenever(appPreferences.widgetStyle).thenReturn(flowOf(WidgetStyle.FROSTED_GLASS))
         whenever(appPreferences.widgetOpacityPercent).thenReturn(flowOf(45))
         whenever(appPreferences.animatedCovers).thenReturn(flowOf(false))
+        whenever(appPreferences.animatedBackground).thenReturn(flowOf(false))
         whenever(appPreferences.autoQueueRelated).thenReturn(flowOf(true))
         whenever(appPreferences.automix).thenReturn(flowOf(false))
         whenever(appPreferences.playbackDnd).thenReturn(flowOf(false))

@@ -16,6 +16,8 @@ import com.clibeats.data.scan.LocalMusicScanner
 import com.clibeats.data.scan.ScanStatus
 import com.clibeats.domain.repository.PlaybackRepository
 import com.clibeats.domain.repository.SongRepository
+import com.clibeats.presentation.component.Notices
+import com.clibeats.presentation.component.attempt
 import com.clibeats.presentation.theme.Accent
 import com.clibeats.presentation.theme.AccentColor
 import com.clibeats.presentation.theme.CliBeatsThemeMode
@@ -50,6 +52,7 @@ class SettingsViewModel
         private val onlineLyrics: com.clibeats.data.lyrics.online.OnlineLyricsRepository? = null,
         private val storageInspector: com.clibeats.data.cache.AppStorageInspector? = null,
         private val playbackDndController: com.clibeats.playback.PlaybackDndController? = null,
+        private val notices: Notices = Notices(),
     ) : ViewModel() {
         private val _appStorage = MutableStateFlow<com.clibeats.data.cache.AppStorage?>(null)
 
@@ -92,7 +95,7 @@ class SettingsViewModel
         val lyricsLimit: Int get() = onlineLyrics?.savedLimit ?: 0
 
         fun clearLyrics() {
-            viewModelScope.launch { onlineLyrics?.clearSaved() }
+            viewModelScope.launch { notices.confirm("Lyrics cache cleared") { onlineLyrics?.clearSaved() } }
         }
 
         val cacheUsage: StateFlow<CacheUsage> = mediaCaches?.usage ?: MutableStateFlow(CacheUsage())
@@ -107,13 +110,13 @@ class SettingsViewModel
 
         fun deleteDownload(songId: String) {
             viewModelScope.launch {
-                downloadManager?.deleteDownload(songId)
+                notices.confirm("Removed download") { downloadManager?.deleteDownload(songId) }
             }
         }
 
         fun clearAllDownloads() {
             viewModelScope.launch {
-                downloadManager?.deleteAllDownloads()
+                notices.confirm("Downloads cleared") { downloadManager?.deleteAllDownloads() }
             }
         }
 
@@ -187,14 +190,22 @@ class SettingsViewModel
             }
         }
 
-        fun clearSongCache() {
-            viewModelScope.launch {
-                runCatching { mediaCaches?.clearSongs() }
-            }
-        }
+        fun clearSongCache() = clearCache(songs = true)
 
-        fun clearArtworkCache() {
-            viewModelScope.launch { runCatching { mediaCaches?.clearArtwork() } }
+        fun clearArtworkCache() = clearCache(songs = false)
+
+        private fun clearCache(songs: Boolean) {
+            val caches = mediaCaches ?: return
+            viewModelScope.launch {
+                attempt {
+                    fun bytes() = caches.usage.value.let { if (songs) it.songBytes else it.artworkBytes }
+                    caches.refreshUsage()
+                    val before = bytes()
+                    if (songs) caches.clearSongs() else caches.clearArtwork()
+                    val freed = formatSize((before - bytes()).coerceAtLeast(0L))
+                    notices.show("Cache cleared · $freed freed")
+                }.onFailure { notices.error("Couldn't clear cache") }
+            }
         }
 
         val autoQueueRelated: StateFlow<Boolean> =
@@ -266,7 +277,18 @@ class SettingsViewModel
 
         fun rescanLocalMusic() {
             // The Rescan button re-reads every file, so tag and cover edits always show up.
-            viewModelScope.launch { scanAllFolders(force = true) }
+            viewModelScope.launch {
+                val before = songRepository.getLocalTracksAsFlow().first().mapTo(hashSetOf()) { it.id }
+                scanAllFolders(force = true)
+                when (scanStatus.value) {
+                    is ScanStatus.Done -> {
+                        val added = songRepository.getLocalTracksAsFlow().first().count { it.id !in before }
+                        notices.show("Scan complete · $added new tracks")
+                    }
+                    is ScanStatus.Failed -> notices.error("Library scan failed")
+                    else -> Unit
+                }
+            }
         }
 
         private suspend fun scanAllFolders(force: Boolean = false) {
@@ -297,9 +319,17 @@ class SettingsViewModel
                 },
                 appPreferences.widgetStyle,
                 appPreferences.widgetOpacityPercent,
-                appPreferences.animatedCovers,
-            ) { base, widgetStyle, opacity, animatedCovers ->
-                base.copy(widgetStyle = widgetStyle, widgetOpacityPercent = opacity, animatedCovers = animatedCovers)
+                combine(
+                    appPreferences.animatedCovers,
+                    appPreferences.animatedBackground,
+                ) { covers, bg -> covers to bg },
+            ) { base, widgetStyle, opacity, (animatedCovers, animatedBackground) ->
+                base.copy(
+                    widgetStyle = widgetStyle,
+                    widgetOpacityPercent = opacity,
+                    animatedCovers = animatedCovers,
+                    animatedBackground = animatedBackground,
+                )
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000L),
@@ -395,8 +425,24 @@ class SettingsViewModel
             viewModelScope.launch { appPreferences.setWidgetOpacityPercent(opacity) }
         }
 
+        val importantFeedback = appPreferences.importantFeedback
+
+        fun setImportantFeedback(enabled: Boolean) {
+            viewModelScope.launch { appPreferences.setImportantFeedback(enabled) }
+        }
+
         fun setAnimatedCovers(on: Boolean) {
             viewModelScope.launch { appPreferences.setAnimatedCovers(on) }
+        }
+
+        fun setAnimatedBackground(on: Boolean) {
+            viewModelScope.launch { appPreferences.setAnimatedBackground(on) }
+        }
+
+        val lockMotion = appPreferences.lockMotion
+
+        fun setLockMotion(on: Boolean) {
+            viewModelScope.launch { appPreferences.setLockMotion(on) }
         }
 
         val waveformColor: StateFlow<com.clibeats.domain.model.WaveformColor> =
@@ -431,7 +477,7 @@ class SettingsViewModel
             viewModelScope.launch {
                 _exchangeMessage.value =
                     playlistExchangeManager.import(source).fold(
-                        onSuccess = { count -> "Imported $count track(s)" },
+                        onSuccess = { count -> "Imported $count tracks".also(notices::show) },
                         onFailure = { e -> "Import failed: ${e.message}" },
                     )
             }
@@ -465,7 +511,8 @@ class SettingsViewModel
             val manager = snapshotManager ?: return
             viewModelScope.launch {
                 val saved = manager.snapshotIfDue(force = true).getOrNull()
-                _exchangeMessage.value = if (saved != null) "Backup saved" else "Nothing to back up yet"
+                _exchangeMessage.value =
+                    if (saved != null) "Backup saved".also(notices::show) else "Nothing to back up yet"
                 refreshLastBackup()
             }
         }
