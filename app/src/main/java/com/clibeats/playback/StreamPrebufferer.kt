@@ -14,9 +14,11 @@ import com.clibeats.data.network.StreamQualityPolicy
 import com.clibeats.domain.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.clibeats.di.NetworkModule
 import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
 
 /**
@@ -33,7 +35,7 @@ import javax.inject.Singleton
 class StreamPrebufferer
     @Inject
     constructor(
-        private val okHttpClient: OkHttpClient,
+        @Named(NetworkModule.MEDIA_STREAMING_QUALIFIER) private val okHttpClient: OkHttpClient,
         private val mediaCaches: dagger.Lazy<MediaCaches>,
         private val streamQualityPolicy: StreamQualityPolicy,
     ) {

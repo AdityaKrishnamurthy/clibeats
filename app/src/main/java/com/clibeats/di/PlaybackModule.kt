@@ -34,17 +34,20 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
+import javax.inject.Named
 import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
 object PlaybackModule {
-    private const val MIN_BUFFER_MS = 15_000
-    private const val MAX_BUFFER_MS = 50_000
-    private const val BUFFER_FOR_PLAYBACK_MS = 100
+    // Generous buffers ride out googlevideo's slow-trickle throttling: with only ~15 s of
+    // headroom a single throttled burst drains the buffer and stalls playback mid-song.
+    private const val MIN_BUFFER_MS = 30_000
+    private const val MAX_BUFFER_MS = 120_000
+    private const val BUFFER_FOR_PLAYBACK_MS = 500
 
-    // After a stall, wait for 0.75 s of audio before resuming so playback recovers quickly without stuttering.
-    private const val BUFFER_AFTER_REBUFFER_MS = 750
+    // After a stall, wait for 2.5 s of audio before resuming so a weak network does not stutter on and off.
+    private const val BUFFER_AFTER_REBUFFER_MS = 2_500
 
     @Provides
     @Singleton
@@ -60,7 +63,7 @@ object PlaybackModule {
     fun provideExoPlayer(
         @ApplicationContext context: Context,
         audioAttributes: AudioAttributes,
-        okHttpClient: OkHttpClient,
+        @Named(NetworkModule.MEDIA_STREAMING_QUALIFIER) okHttpClient: OkHttpClient,
         streamResolver: dagger.Lazy<StreamResolver>,
         mediaCaches: dagger.Lazy<MediaCaches>,
         downloadedTrackDao: dagger.Lazy<DownloadedTrackDao>,
@@ -68,7 +71,7 @@ object PlaybackModule {
         equalizer: PcmEqualizer,
         automix: AutomixFader,
     ): ExoPlayer {
-        // Start playback after 0.3s of audio instead of Media3's 2.5s default.
+        // Start playback after 0.5s of audio instead of Media3's 2.5s default.
         val loadControl =
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
