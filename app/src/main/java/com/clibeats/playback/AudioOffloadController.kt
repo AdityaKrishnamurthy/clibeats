@@ -26,7 +26,7 @@ import javax.inject.Singleton
 
 /**
  * Enables Android hardware DSP audio offload during screen-off playback or Battery Saver mode
- * (when neither the PCM equalizer nor Automix needs software PCM access), while keeping screen-on
+ * (when EQ, volume boost and Automix are off), while keeping screen-on
  * playback on fast single-shot PCM so song starts never incur DSP offload probe overhead.
  */
 @OptIn(UnstableApi::class)
@@ -36,6 +36,7 @@ class AudioOffloadController
     constructor(
         private val player: ExoPlayer,
         preferences: AppPreferences,
+        pcmEqualizer: PcmEqualizer,
         @ApplicationContext private val context: Context,
     ) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -51,8 +52,9 @@ class AudioOffloadController
                     preferences.automix,
                     preferences.batterySaver,
                     screenOff,
-                ) { eqOn, automixOn, batterySaverOn, isScreenOff ->
-                    batterySaverOn || (isScreenOff && !eqOn && !automixOn)
+                    pcmEqualizer.boostActive,
+                ) { eqOn, automixOn, batterySaverOn, isScreenOff, boostOn ->
+                    (batterySaverOn || isScreenOff) && !eqOn && !automixOn && !boostOn
                 }
                     .distinctUntilChanged()
                     .collect(::applyOffloadMode)

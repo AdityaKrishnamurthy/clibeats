@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -36,7 +37,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -66,6 +66,12 @@ class PlaybackRepositoryImpl
         override val volume: StateFlow<Float> = playerAdapter.volume
 
         override fun setVolume(volume: Float) = playerAdapter.setVolume(volume)
+
+        override val volumeBoost: StateFlow<Float> = playerAdapter.volumeBoost
+
+        override fun setVolumeBoost(boost: Float) = playerAdapter.setVolumeBoost(boost)
+
+        override fun resetVolumeBoost() = playerAdapter.resetVolumeBoost()
 
         override val playerMessages: Flow<String> = playerAdapter.messages
         override val pauseAtEndOfTrack: StateFlow<Boolean> = playerAdapter.pauseAtEndOfTrack
@@ -109,11 +115,14 @@ class PlaybackRepositoryImpl
                         // Let the active track win 100% of network/CPU bandwidth until audio actually starts
                         // before firing next-track prefetch, 1080px artwork loads, and radio autoplay calls.
                         if (playerAdapter.playbackState.value.bufferingToPlay) {
-                            withTimeoutOrNull(PLAYBACK_START_PRIORITY_MS) {
-                                playerAdapter.playbackState.first {
-                                    !it.bufferingToPlay || it.isPlaying || it.currentTrack?.id != current.id
-                                }
+                            playerAdapter.playbackState.first {
+                                !it.bufferingToPlay || it.isPlaying || it.currentTrack?.id != current.id
                             }
+                            if (playerAdapter.playbackState.value.currentTrack?.id != current.id) {
+                                return@collectLatest
+                            }
+                            // Give the chunked downloader a brief head start to finish caching the active song.
+                            delay(ACTIVE_SONG_HEADSTART_MS)
                         }
                         if (playerAdapter.playbackState.value.currentTrack?.id != current.id) return@collectLatest
                         runCatching { historyRepository.recordPlay(current.id, current.providerId) }
@@ -305,7 +314,7 @@ class PlaybackRepositoryImpl
 
         private companion object {
             const val PREFETCH_COUNT = 2
-            const val PLAYBACK_START_PRIORITY_MS = 1_500L
+            const val ACTIVE_SONG_HEADSTART_MS = 1_000L
             const val HISTORY_LIMIT = 100
             const val RESTART_THRESHOLD_MS = 3_000L
             const val LOCAL_PROVIDER = "local"

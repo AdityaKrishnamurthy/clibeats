@@ -20,6 +20,21 @@ import kotlin.math.sqrt
 @OptIn(UnstableApi::class)
 class PcmEqualizerTest {
     @Test
+    fun floatPathRetainsSamplesBelow16BitResolutionThroughEqPreamp() {
+        val eq = PcmEqualizer()
+        eq.update(EqualizerState(enabled = true, preampDb = 3f))
+        eq.configure(AudioFormat(SAMPLE_RATE, 2, C.ENCODING_PCM_FLOAT))
+        eq.flush()
+        val tiny = 1f / 8388608f
+        val input = ByteBuffer.allocateDirect(8).order(ByteOrder.LITTLE_ENDIAN)
+        input.putFloat(tiny).putFloat(-tiny).flip()
+        eq.queueInput(input)
+        val result = eq.output.order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(tiny * 1.41254f, result.float, 1e-11f)
+        assertEquals(-tiny * 1.41254f, result.float, 1e-11f)
+    }
+
+    @Test
     fun disabledAndFlatBothPreservePcm() {
         val input = tone(62)
         val processor = processor(EqualizerState())

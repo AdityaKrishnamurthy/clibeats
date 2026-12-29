@@ -20,6 +20,14 @@ interface PlaybackRepository {
 
     fun setVolume(volume: Float) = Unit
 
+    /** 0..1 extra volume boost above 100% (0 = off / 100%, 1 = max / 200% / +12 dB). */
+    val volumeBoost: StateFlow<Float>
+        get() = MutableStateFlow(0f)
+
+    fun setVolumeBoost(boost: Float) = Unit
+
+    fun resetVolumeBoost() = Unit
+
     /** One-off player messages for the UI (e.g. "Couldn't play X — skipped"). */
     val playerMessages: Flow<String>
 

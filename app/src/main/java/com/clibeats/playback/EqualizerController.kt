@@ -46,7 +46,12 @@ class EqualizerController
                     preferences.equalizerGainsDb,
                     preferences.equalizerPreampDb,
                 ) { enabled, preset, gains, preamp ->
-                    EqualizerState(enabled = enabled, preset = preset, gainsDb = gains, preampDb = preamp)
+                    EqualizerState(
+                        enabled = enabled,
+                        preset = preset,
+                        gainsDb = gains,
+                        preampDb = preamp,
+                    )
                 }.distinctUntilChanged()
                     .collect { next ->
                         _state.value = next

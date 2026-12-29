@@ -32,7 +32,10 @@ internal fun qualityPill(state: PlaybackState): String? {
 private const val HI_RES_BITS = 24
 
 /** Everything known about the playing file, for the dialog behind the quality pill. */
-internal fun fileInfoRows(state: PlaybackState): List<Pair<String, String>> {
+internal fun fileInfoRows(
+    state: PlaybackState,
+    output: com.clibeats.playback.OutputDetails = com.clibeats.playback.OutputDetails(),
+): List<Pair<String, String>> {
     val track = state.currentTrack ?: return emptyList()
     val totalSec = track.durationMs / 1000
     val path =
@@ -51,9 +54,14 @@ internal fun fileInfoRows(state: PlaybackState): List<Pair<String, String>> {
         state.bitrateKbps?.takeIf { it > 0 }?.let { "Bitrate" to "$it kbps" },
         state.sampleRateHz?.let { "Sample rate" to "%.1f kHz".format(java.util.Locale.US, it / 1000f) },
         state.bitDepth?.let { "Bit depth" to "$it-bit" },
+        "App output" to output.app,
+        usbInfo(output.usb),
+        "Device output" to "Unknown",
         path?.let { "Path" to it },
     )
 }
+
+private fun usbInfo(status: String?) = status?.let { "USB mixer" to it }
 
 private val LOSSLESS_CODECS = setOf("FLAC", "ALAC", "WAV", "PCM", "AIFF", "APE", "WV")
 

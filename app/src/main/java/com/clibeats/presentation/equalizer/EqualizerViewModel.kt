@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import com.clibeats.domain.model.EqualizerPreset
 import com.clibeats.domain.model.EqualizerState
 import com.clibeats.playback.EqualizerController
+import com.clibeats.presentation.component.Notices
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.StateFlow
 import javax.inject.Inject
@@ -14,6 +15,7 @@ class EqualizerViewModel
     @Inject
     constructor(
         private val controller: EqualizerController,
+        private val notices: Notices = Notices(),
     ) : ViewModel() {
         val spectrum = controller.spectrum
         val state: StateFlow<EqualizerState> = controller.state
@@ -45,6 +47,7 @@ class EqualizerViewModel
         fun reset() {
             controller.setPreset(EqualizerPreset.FLAT)
             controller.setPreamp(0f)
+            notices.show("Equalizer reset")
         }
 
         fun openSystemPanel(context: Context): Boolean {
