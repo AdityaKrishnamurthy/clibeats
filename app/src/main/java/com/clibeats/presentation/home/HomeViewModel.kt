@@ -21,6 +21,8 @@ import com.clibeats.domain.repository.HistoryRepository
 import com.clibeats.domain.repository.PlaybackRepository
 import com.clibeats.domain.repository.PlaylistRepository
 import com.clibeats.playback.StreamResolver
+import com.clibeats.presentation.component.Notices
+import com.clibeats.presentation.component.addSongs
 import com.clibeats.presentation.playlist.PlaylistViewMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,6 +74,7 @@ class HomeViewModel
         private val homeFeedRepository: HomeFeedRepository? = null,
         private val playlistRepository: PlaylistRepository? = null,
         private val localHomeRepository: LocalHomeRepository? = null,
+        private val notices: Notices = Notices(),
     ) : ViewModel() {
         private val coordinator =
             HomeFeedCoordinator(
@@ -80,7 +83,6 @@ class HomeViewModel
                 streamResolver = streamResolver,
                 homeFeedRepository = homeFeedRepository,
                 localHomeRepository = localHomeRepository,
-                playlistRepository = playlistRepository,
             )
 
         val providers: List<MusicProvider> = providerRegistry.providers
@@ -168,7 +170,11 @@ class HomeViewModel
         }
 
         fun clearRecentlyPlayed() {
-            viewModelScope.launch { appPreferences.setHomeRecentsClearedAt(System.currentTimeMillis()) }
+            viewModelScope.launch {
+                notices.confirm(
+                    "Recently played cleared",
+                ) { appPreferences.setHomeRecentsClearedAt(System.currentTimeMillis()) }
+            }
         }
 
         fun refreshTrending() {
@@ -239,7 +245,8 @@ class HomeViewModel
             name: String,
             tracks: List<Track>,
         ) {
-            viewModelScope.launch { coordinator.saveCollection(name, tracks) }
+            val repo = playlistRepository ?: return
+            viewModelScope.launch { notices.addSongs(repo, tracks, newName = name) }
         }
 
         init {

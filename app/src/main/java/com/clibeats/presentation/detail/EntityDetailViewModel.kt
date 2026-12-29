@@ -4,6 +4,8 @@ package com.clibeats.presentation.detail
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.clibeats.data.network.NetworkMonitor
+import com.clibeats.data.network.recoverOnConnection
 import com.clibeats.data.provider.YouTubeMusicProvider
 import com.clibeats.domain.model.Track
 import com.clibeats.domain.provider.MusicProvider
@@ -14,13 +16,17 @@ import com.clibeats.domain.repository.SongRepository
 import com.clibeats.playback.StreamResolver
 import com.clibeats.presentation.library.splitArtists
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
 sealed interface EntityDetailUiState {
@@ -30,6 +36,7 @@ sealed interface EntityDetailUiState {
         val title: String,
         val subtitle: String?,
         val tracks: List<Track>,
+        val incomplete: Boolean = false,
     ) : EntityDetailUiState
 
     data class Error(val message: String) : EntityDetailUiState
@@ -43,47 +50,100 @@ class EntityDetailViewModel
         private val songRepository: SongRepository,
         private val playbackRepository: PlaybackRepository,
         private val streamResolver: StreamResolver? = null,
+        private val network: NetworkMonitor? = null,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow<EntityDetailUiState>(EntityDetailUiState.Loading)
         val uiState: StateFlow<EntityDetailUiState> = _uiState.asStateFlow()
+
+        private var request: Job? = null
+        private var repeatRequest: (() -> Unit)? = null
+
+        fun retry() {
+            repeatRequest?.invoke()
+        }
+
+        fun close() {
+            request?.cancel()
+            repeatRequest = null
+        }
+
+        private fun load(
+            title: String,
+            providerId: String,
+            fetch: suspend (AtomicBoolean) -> EntityDetailUiState.Success,
+        ) {
+            close()
+            _uiState.value = EntityDetailUiState.Loading
+            repeatRequest = {
+                request?.cancel()
+                request =
+                    viewModelScope.launch {
+                        val changes = network?.connections?.takeUnless { providerId == LOCAL_PROVIDER_ID }
+                        recoverOnConnection(changes, { failed(title) }) {
+                            if (_uiState.value !is EntityDetailUiState.Success) {
+                                _uiState.value = EntityDetailUiState.Loading
+                            }
+                            val partial = AtomicBoolean()
+                            val result = fetch(partial)
+                            currentCoroutineContext().ensureActive()
+                            if (result.tracks.isEmpty() && providerId != LOCAL_PROVIDER_ID) {
+                                failed(title)
+                                return@recoverOnConnection false
+                            }
+                            _uiState.value = if (partial.get()) retainTracks(result) else result
+                            launch { streamResolver?.warmTracks(result.tracks, WARM_DETAIL_COUNT) }
+                            !partial.get()
+                        }
+                    }
+            }
+            retry()
+        }
+
+        private fun retainTracks(result: EntityDetailUiState.Success): EntityDetailUiState.Success {
+            val previous = _uiState.value as? EntityDetailUiState.Success
+            val merged = (result.tracks + previous?.tracks.orEmpty()).distinctBy { it.id }
+            return result.copy(tracks = merged, incomplete = true)
+        }
+
+        private fun failed(title: String) {
+            if (_uiState.value !is EntityDetailUiState.Success) {
+                _uiState.value = EntityDetailUiState.Error("Couldn't load tracks for $title")
+            }
+        }
 
         fun loadArtist(
             artistName: String,
             browseId: String?,
             providerId: String,
         ) {
-            viewModelScope.launch {
-                _uiState.value = EntityDetailUiState.Loading
+            load(artistName, providerId) { partial ->
                 val names =
                     splitArtists(artistName)
                         .filterNot { it.equals("Unknown Artist", ignoreCase = true) }
                         .ifEmpty { listOf(artistName) }
                 val tracks =
                     if (names.size > 1) {
-                        loadCombinedArtists(names, providerId)
+                        loadCombinedArtists(names, providerId, partial)
                     } else {
-                        loadSingleArtist(names.first(), browseId, providerId)
+                        loadSingleArtist(names.first(), browseId, providerId, partial)
                     }
-                _uiState.value =
-                    EntityDetailUiState.Success(
-                        title = artistName,
-                        subtitle = "Artist · ${tracks.size} tracks",
-                        tracks = tracks,
-                    )
-                if (tracks.isNotEmpty()) {
-                    streamResolver?.warmTracks(tracks, WARM_DETAIL_COUNT)
-                }
+                EntityDetailUiState.Success(
+                    title = artistName,
+                    subtitle = null,
+                    tracks = tracks,
+                )
             }
         }
 
         private suspend fun loadCombinedArtists(
             names: List<String>,
             providerId: String,
+            partial: AtomicBoolean,
         ): List<Track> =
             coroutineScope {
                 val perArtist =
                     names.map { name ->
-                        async { loadSingleArtist(name, browseId = null, providerId = providerId) }
+                        async { loadSingleArtist(name, null, providerId, partial) }
                     }.awaitAll()
                 // Put collaborations featuring more than one of the selected artists first, then interleave.
                 val all = perArtist.flatten().distinctBy { it.id }
@@ -99,6 +159,7 @@ class EntityDetailViewModel
             artistName: String,
             browseId: String?,
             providerId: String,
+            partial: AtomicBoolean,
         ): List<Track> =
             coroutineScope {
                 val localMatches = songRepository.getTracksByArtist(artistName)
@@ -119,6 +180,7 @@ class EntityDetailViewModel
                     }
                 val browsed = browsedDeferred.await()
                 val searched = searchDeferred.await()
+                if (searched.isEmpty() || (provider is YouTubeMusicProvider && browsed.isEmpty())) partial.set(true)
                 val combined = (browsed + searched + localMatches).distinctBy { it.id }
                 combined.ifEmpty { localMatches }
             }
@@ -129,8 +191,7 @@ class EntityDetailViewModel
             browseId: String?,
             providerId: String,
         ) {
-            viewModelScope.launch {
-                _uiState.value = EntityDetailUiState.Loading
+            load(albumName, providerId) { partial ->
                 val localMatches = songRepository.getTracksByAlbum(albumName, artistName)
                 val tracks =
                     if (providerId == LOCAL_PROVIDER_ID && localMatches.isNotEmpty()) {
@@ -152,17 +213,14 @@ class EntityDetailViewModel
                                     }?.ifEmpty { (searchResult as? ProviderResult.Success)?.data.orEmpty() }
                                     .orEmpty()
                             }
+                        partial.set(online.isEmpty() || (!browseId.isNullOrBlank() && browsed.isEmpty()))
                         online.ifEmpty { localMatches }
                     }
-                _uiState.value =
-                    EntityDetailUiState.Success(
-                        title = albumName,
-                        subtitle = if (artistName.isNotBlank()) "Album · $artistName" else "Album",
-                        tracks = tracks,
-                    )
-                if (tracks.isNotEmpty()) {
-                    streamResolver?.warmTracks(tracks, WARM_DETAIL_COUNT)
-                }
+                EntityDetailUiState.Success(
+                    title = albumName,
+                    subtitle = if (artistName.isNotBlank()) "Album · $artistName" else "Album",
+                    tracks = tracks,
+                )
             }
         }
 
