@@ -155,7 +155,14 @@ class PlayerAdapter
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
-                        DiagnosticLogger.logError("player", "MEDIA_ERROR", error.message ?: "ExoPlayer error")
+                        DiagnosticLogger.logError(
+                            "player",
+                            "MEDIA_ERROR",
+                            "code=${PlaybackException.getErrorCodeName(error.errorCode)}(${error.errorCode}) " +
+                                "cause=${error.cause?.javaClass?.simpleName}: ${error.cause?.message ?: error.message} " +
+                                "pos=${player.currentPosition} buf=${player.bufferedPosition} " +
+                                "attempt=$retryAttemptCount track=${player.currentMediaItem?.mediaId}",
+                        )
                         if (retryAfterStreamError(error)) return
                         skipAfterError()
                         updateState()
@@ -443,6 +450,13 @@ class PlayerAdapter
                 val isLocal = track.providerId == "local"
                 val position = player.currentPosition.coerceAtLeast(0L)
                 val playWhenReady = player.playWhenReady
+                DiagnosticLogger.logError(
+                    "player",
+                    "STREAM_RETRY",
+                    "attempt=$retryAttemptCount track=${track.id} provider=${track.providerId} " +
+                        "code=${PlaybackException.getErrorCodeName(error.errorCode)} pos=$position " +
+                        "playWhenReady=$playWhenReady",
+                )
 
                 // Final retry (or unreadable local file): rescue via alternate YouTube Music stream directly.
                 if (isLocal || retryAttemptCount >= MAX_TRACK_RETRIES) {
@@ -478,6 +492,11 @@ class PlayerAdapter
         ) {
             scope.launch {
                 val fallbackUrl = withContext(Dispatchers.IO) { streamResolver.resolveFallbackByMetadata(track) }
+                DiagnosticLogger.logError(
+                    "player",
+                    if (fallbackUrl != null) "STREAM_RESCUED" else "STREAM_RESCUE_FAILED",
+                    "track=${track.id} pos=$position hasFallback=${fallbackUrl != null}",
+                )
                 if (fallbackUrl != null && queueController.getOrNull(index)?.id == track.id) {
                     val rescued = track.copy(streamUrl = fallbackUrl)
                     queueController.replaceTrackAt(index, rescued)
