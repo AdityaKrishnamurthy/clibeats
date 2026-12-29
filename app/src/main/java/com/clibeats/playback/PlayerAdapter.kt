@@ -15,6 +15,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
+import com.clibeats.data.cache.MediaCaches
 import com.clibeats.data.local.dao.DownloadedTrackDao
 import com.clibeats.domain.model.PlaybackState
 import com.clibeats.domain.model.RepeatMode
@@ -48,6 +49,8 @@ class PlayerAdapter
         @ApplicationContext private val context: Context,
         /** Offline downloads: queued songs that are downloaded play from the file, not the network. */
         private val downloadedTrackDao: dagger.Lazy<DownloadedTrackDao>? = null,
+        /** Stream-error retries evict the track's cached spans so they refetch from byte 0. */
+        private val mediaCaches: dagger.Lazy<MediaCaches>? = null,
     ) {
         private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
         private val queueController = QueueController()
@@ -103,6 +106,10 @@ class PlayerAdapter
         private var retriedMediaId: String? = null
         private var retryAttemptCount = 0
         private var tickerJob: Job? = null
+        private var retryJob: Job? = null
+        private var deferredRetryJob: Job? = null
+        private var deferredRetryRounds = 0
+        private var lastErrorRetryable = false
 
         /** Song id -> downloaded file path, kept in step with the downloads table. */
         private val downloadedFiles = ConcurrentHashMap<String, String>()
@@ -139,6 +146,10 @@ class PlayerAdapter
                         if (playbackState == Player.STATE_READY) {
                             DiagnosticLogger.logMediaReady("player")
                             consecutiveFailures = 0
+                            retryAttemptCount = 0
+                            deferredRetryRounds = 0
+                            deferredRetryJob?.cancel()
+                            deferredRetryJob = null
                         }
                         if (playbackState == Player.STATE_ENDED) sleepTimer.setPauseAtEndOfTrack(false)
                         updateState()
@@ -155,6 +166,7 @@ class PlayerAdapter
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
+                        lastErrorRetryable = PlayerMediaBridge.isRetryableError(error)
                         DiagnosticLogger.logError(
                             "player",
                             "MEDIA_ERROR",
@@ -177,6 +189,11 @@ class PlayerAdapter
                         if (mediaItem?.mediaId != retriedMediaId) {
                             retriedMediaId = null
                             retryAttemptCount = 0
+                            deferredRetryRounds = 0
+                            retryJob?.cancel()
+                            retryJob = null
+                            deferredRetryJob?.cancel()
+                            deferredRetryJob = null
                         }
                         updateWakeMode()
                         updateState()
@@ -340,6 +357,12 @@ class PlayerAdapter
         }
 
         fun play() {
+            // A manual tap supersedes any scheduled automatic retry for this track.
+            retryJob?.cancel()
+            retryJob = null
+            deferredRetryJob?.cancel()
+            deferredRetryJob = null
+            deferredRetryRounds = 0
             if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
             if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
                 player.prepare()
@@ -348,7 +371,14 @@ class PlayerAdapter
             player.play()
         }
 
-        fun pause() = player.pause()
+        fun pause() {
+            retryJob?.cancel()
+            retryJob = null
+            deferredRetryJob?.cancel()
+            deferredRetryJob = null
+            deferredRetryRounds = 0
+            player.pause()
+        }
 
         fun seekTo(positionMs: Long) = player.seekTo(positionMs)
 
@@ -427,11 +457,57 @@ class PlayerAdapter
         }
 
         private fun skipAfterError() {
-            val title = queueController.getOrNull(player.currentMediaItemIndex)?.title ?: "this song"
+            val track = queueController.getOrNull(player.currentMediaItemIndex)
+            val title = track?.title ?: "this song"
             consecutiveFailures++
-            // Stay on the current song instead of skipping away to a different track; allow immediate retry on tap.
             retryAttemptCount = 0
-            _messages.tryEmit("Couldn't play \"$title\" — tap play to retry")
+            // Stay on the current song instead of skipping away to a different track. For
+            // network-class errors, keep re-preparing with backoff rather than freezing in the
+            // error state until the user notices and taps play.
+            if (track == null || !lastErrorRetryable || deferredRetryRounds >= MAX_DEFERRED_RETRY_ROUNDS) {
+                _messages.tryEmit("Couldn't play \"$title\" — tap play to retry")
+                return
+            }
+            _messages.tryEmit("Couldn't play \"$title\" — retrying automatically")
+            scheduleDeferredRetry(track.id)
+        }
+
+        private fun scheduleDeferredRetry(trackId: String) {
+            deferredRetryJob?.cancel()
+            deferredRetryRounds++
+            val round = deferredRetryRounds
+            val delayMs = DEFERRED_RETRY_DELAYS_MS[(round - 1).coerceIn(0, DEFERRED_RETRY_DELAYS_MS.lastIndex)]
+            deferredRetryJob =
+                scope.launch {
+                    delay(delayMs)
+                    if (!player.playWhenReady || player.currentMediaItem?.mediaId != trackId) return@launch
+                    if (player.playbackState == Player.STATE_IDLE) {
+                        DiagnosticLogger.logError("player", "DEFERRED_RETRY", "round=$round track=$trackId")
+                        player.prepare()
+                    }
+                }
+        }
+
+        private fun evictTrackCache(trackId: String) {
+            runCatching { mediaCaches?.get()?.evictTrackStream(trackId) }
+        }
+
+        /** Replaces the item at [index] and resumes at [position], preserving play/pause intent. */
+        private fun replaceAndResume(
+            index: Int,
+            fresh: Track,
+            position: Long,
+            playWhenReady: Boolean,
+            directUrl: String? = null,
+        ) {
+            evictTrackCache(fresh.id)
+            queueController.replaceTrackAt(index, fresh)
+            val item = if (directUrl != null) PlayerMediaBridge.buildMediaItem(fresh, null, directUrl) else fresh.toMediaItem()
+            player.replaceMediaItem(index, item)
+            // Keep playing only if it was playing: an error while paused must not start the music.
+            player.seekTo(index, position)
+            player.prepare()
+            player.playWhenReady = playWhenReady
         }
 
         private fun retryAfterStreamError(error: PlaybackException): Boolean =
@@ -464,23 +540,30 @@ class PlayerAdapter
                     return@synchronized true
                 }
 
-                // Retry 1: try fresh PRIMARY MP4/AAC (~200ms);
-                // Retry 2: drop PRIMARY and use NewPipe / PO-token fallback.
+                // Retry 1: try fresh PRIMARY MP4/AAC (~200ms) immediately;
+                // Retry 2: drop PRIMARY and use NewPipe / PO-token fallback after a cooldown.
                 if (retryAttemptCount == 1) {
                     streamResolver.preferAlternateFormat(track.providerId, track.id)
+                    val fresh = track.copy(streamUrl = track.streamUrl?.takeUnless { it.startsWith("http") })
+                    replaceAndResume(index, fresh, position, playWhenReady)
                 } else {
                     streamResolver.invalidate(track.providerId, track.id)
                     if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
                         streamResolver.preferFallback(track.providerId, track.id)
                     }
+                    val fresh = track.copy(streamUrl = track.streamUrl?.takeUnless { it.startsWith("http") })
+                    retryJob?.cancel()
+                    retryJob =
+                        scope.launch {
+                            delay(SECOND_RETRY_DELAY_MS)
+                            synchronized(queueController) {
+                                if (queueController.getOrNull(index)?.id == track.id &&
+                                    player.currentMediaItem?.mediaId == track.id) {
+                                    replaceAndResume(index, fresh, position, playWhenReady)
+                                }
+                            }
+                        }
                 }
-                val fresh = track.copy(streamUrl = track.streamUrl?.takeUnless { it.startsWith("http") })
-                queueController.replaceTrackAt(index, fresh)
-                player.replaceMediaItem(index, fresh.toMediaItem())
-                // Keep playing only if it was playing: an error while paused must not start the music.
-                player.seekTo(index, position)
-                player.prepare()
-                player.playWhenReady = playWhenReady
                 true
             }
 
@@ -491,6 +574,7 @@ class PlayerAdapter
             playWhenReady: Boolean,
         ) {
             scope.launch {
+                delay(RESCUE_RETRY_DELAY_MS)
                 val fallbackUrl = withContext(Dispatchers.IO) { streamResolver.resolveFallbackByMetadata(track) }
                 DiagnosticLogger.logError(
                     "player",
@@ -499,12 +583,8 @@ class PlayerAdapter
                 )
                 if (fallbackUrl != null && queueController.getOrNull(index)?.id == track.id) {
                     val rescued = track.copy(streamUrl = fallbackUrl)
-                    queueController.replaceTrackAt(index, rescued)
                     // Pass fallbackUrl directly so PlayerMediaBridge doesn't discard expire= URLs.
-                    player.replaceMediaItem(index, PlayerMediaBridge.buildMediaItem(rescued, null, fallbackUrl))
-                    player.seekTo(index, position)
-                    player.prepare()
-                    player.playWhenReady = playWhenReady
+                    replaceAndResume(index, rescued, position, playWhenReady, directUrl = fallbackUrl)
                 } else {
                     skipAfterError()
                     updateState()
@@ -519,6 +599,10 @@ class PlayerAdapter
             private const val FULLY_BUFFERED_PCT = 99
             private const val MESSAGE_BUFFER = 4
             private const val MAX_TRACK_RETRIES = 3
+            private const val SECOND_RETRY_DELAY_MS = 2_000L
+            private const val RESCUE_RETRY_DELAY_MS = 4_000L
+            private const val MAX_DEFERRED_RETRY_ROUNDS = 4
+            private val DEFERRED_RETRY_DELAYS_MS = longArrayOf(10_000L, 20_000L, 40_000L, 60_000L)
 
             fun codecLabel(mime: String): String = TrackFormatResolver.codecLabel(mime)
 
