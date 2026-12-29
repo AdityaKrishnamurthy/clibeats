@@ -3,6 +3,7 @@ package com.clibeats.data.artwork
 import android.util.LruCache
 import com.clibeats.domain.model.Track
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -26,6 +27,19 @@ class OnlineMotionArtwork
         private val albums = LruCache<Long, String>(64)
 
         suspend fun find(track: Track): String? {
+            // The lookup starts only after playback. Retry a transient connection failure
+            // once while this track is still observed. Missing covers stay cached.
+            repeat(2) { attempt ->
+                try {
+                    return lookup(track)
+                } catch (_: IOException) {
+                    if (attempt == 0) delay(RETRY_DELAY_MS)
+                }
+            }
+            return null
+        }
+
+        private suspend fun lookup(track: Track): String? {
             if (track.title.isBlank() || track.artist.isBlank()) return null
             val cached = tracks.get(track.id)
             return if (cached != null) {
@@ -37,8 +51,6 @@ class OnlineMotionArtwork
                         tracks.put(track.id, url.orEmpty())
                         url
                     }
-                } catch (_: IOException) {
-                    null
                 } catch (_: org.json.JSONException) {
                     null
                 }
@@ -101,6 +113,7 @@ class OnlineMotionArtwork
         private fun String.normalized(): String = lowercase().trim().replace(WHITESPACE, " ")
 
         private companion object {
+            const val RETRY_DELAY_MS = 2_000L
             const val MAX_RELEASE_MATCHES = 3
             val SEARCH_URL = "https://itunes.apple.com/search".toHttpUrl()
             val WHITESPACE = Regex("\\s+")
