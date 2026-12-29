@@ -39,7 +39,7 @@ interface PlaylistRepository {
     suspend fun addTrackToPlaylist(
         playlistId: String,
         track: Track,
-    )
+    ): Boolean
 
     /** Creates an editable app playlist with [songIds] (already in the songs table) and returns its id. */
     suspend fun createAppPlaylist(

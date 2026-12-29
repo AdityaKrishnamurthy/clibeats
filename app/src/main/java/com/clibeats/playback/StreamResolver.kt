@@ -1,4 +1,4 @@
-@file:Suppress("ForbiddenImport")
+@file:Suppress("ForbiddenImport", "TooManyFunctions")
 
 package com.clibeats.playback
 
@@ -13,11 +13,16 @@ import com.clibeats.domain.model.Track
 import com.clibeats.domain.provider.ProviderRegistry
 import com.clibeats.domain.provider.ProviderResult
 import com.clibeats.util.DiagnosticLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -67,7 +72,7 @@ class StreamResolver
             if (dedupeKey != null) {
                 val created = CompletableDeferred<Track>()
                 val active = inFlight.putIfAbsent(dedupeKey, created)
-                if (active != null) return active.await()
+                if (active != null) return awaitShared(active, dedupeKey, track, traceId)
                 return try {
                     val resolved = resolveUncoalesced(track, traceId, forceRefresh = false, forDownload = false)
                     created.complete(resolved)
@@ -81,6 +86,22 @@ class StreamResolver
             }
             return resolveUncoalesced(track, traceId, forceRefresh, forDownload)
         }
+
+        private suspend fun awaitShared(
+            active: CompletableDeferred<Track>,
+            key: String,
+            track: Track,
+            traceId: String,
+        ): Track =
+            try {
+                track.copy(streamUrl = active.await().streamUrl)
+            } catch (cancelled: CancellationException) {
+                // The screen that started warming may have closed while playback was waiting.
+                currentCoroutineContext().ensureActive()
+                if (!active.isCancelled) throw cancelled
+                inFlight.remove(key, active)
+                resolve(track, traceId)
+            }
 
         @Suppress("ReturnCount")
         private suspend fun resolveUncoalesced(
@@ -171,6 +192,14 @@ class StreamResolver
         ): String {
             val yt = providerRegistry.getProvider(track.providerId) as? YouTubeMusicProvider
             return yt?.cachedUserAgent(track.id, streamUrl) ?: VisionOsStreamResolver.currentUserAgent()
+        }
+
+        internal fun cancelPrebuffer(trackId: String) {
+            streamPrebufferer?.cancelFor(trackId)
+        }
+
+        internal suspend fun evictFailedStream(id: String) {
+            withContext(Dispatchers.IO) { runCatching { mediaCaches.get().evictTrackStream(id) } }
         }
 
         fun preferFallback(

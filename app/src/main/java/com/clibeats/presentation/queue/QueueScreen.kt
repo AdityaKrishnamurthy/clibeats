@@ -25,18 +25,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +55,6 @@ import com.clibeats.presentation.theme.CliBeatsBackground
 import com.clibeats.presentation.theme.CliBeatsSurface
 import com.clibeats.presentation.theme.CliBeatsTextPrimary
 import com.clibeats.presentation.theme.CliBeatsTextSecondary
-import kotlinx.coroutines.launch
 
 @Suppress("FunctionNaming", "LongMethod")
 @Composable
@@ -70,23 +63,7 @@ fun QueueScreen(
     onClose: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    // Removing has no ✕ any more (swipe right or the TalkBack action), so every removal offers UNDO.
-    val removeWithUndo: (Int, Track) -> Unit = { index, track ->
-        viewModel.onRemove(index)
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val result =
-                snackbar.showSnackbar(
-                    message = "Removed \u201c${track.title}\u201d",
-                    actionLabel = "UNDO",
-                    duration = SnackbarDuration.Short,
-                )
-            if (result == SnackbarResult.ActionPerformed) viewModel.undoRemove(index, track)
-        }
-    }
-
+    val removeWithUndo = viewModel::removeWithUndo
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier =
@@ -151,17 +128,6 @@ fun QueueScreen(
 
                 is QueueUiState.Success -> SplitQueueView(currentState, viewModel, removeWithUndo)
             }
-        }
-        SnackbarHost(
-            hostState = snackbar,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp),
-        ) { data ->
-            Snackbar(
-                snackbarData = data,
-                containerColor = CliBeatsSurface,
-                contentColor = CliBeatsTextPrimary,
-                actionColor = CliBeatsAccent,
-            )
         }
     }
 }

@@ -364,7 +364,10 @@ fun SettingsScreen(
                 ) {
                     when (shown) {
                         SettingsSection.APPEARANCE -> {
+                            val important by viewModel.importantFeedback.collectAsStateWithLifecycle(false)
                             ThemeSettingsBlock(
+                                importantFeedback = important,
+                                onImportantFeedbackChange = viewModel::setImportantFeedback,
                                 uiState = uiState,
                                 palette = themePalette,
                                 onPaletteChange = viewModel::setThemePalette,
@@ -374,6 +377,9 @@ fun SettingsScreen(
                                 onWidgetStyleChange = viewModel::setWidgetStyle,
                                 onWidgetOpacityChange = viewModel::setWidgetOpacityPercent,
                                 onAnimatedCoversChange = viewModel::setAnimatedCovers,
+                                onAnimatedBackgroundChange = viewModel::setAnimatedBackground,
+                                lockMotion = viewModel.lockMotion.collectAsStateWithLifecycle(true).value,
+                                onLockMotionChange = viewModel::setLockMotion,
                             )
                             Spacer(Modifier.height(12.dp))
                             FontsSettingsBlock(fontsViewModel)

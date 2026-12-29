@@ -3,7 +3,7 @@
 package com.clibeats.presentation.detail
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.clibeats.presentation.navigation.AppRoute
 
@@ -14,8 +14,9 @@ fun AlbumDetailScreen(
     onBack: () -> Unit = {},
     viewModel: EntityDetailViewModel = hiltViewModel(),
 ) {
-    LaunchedEffect(route.albumName, route.artistName, route.browseId, route.providerId) {
+    DisposableEffect(route.albumName, route.artistName, route.browseId, route.providerId) {
         viewModel.loadAlbum(route.albumName, route.artistName, route.browseId, route.providerId)
+        onDispose { viewModel.close() }
     }
     EntityDetailContent(
         fallbackTitle = route.albumName,

@@ -142,6 +142,7 @@ fun HomeScreen(
             opened = collection,
             onBack = homeViewModel::closeCollection,
             onPlay = homeViewModel::playCollection,
+            onRetry = { homeViewModel.openCollection(collection.item) },
             onSave = homeViewModel::saveCollection,
             trackActions = trackActions,
             playingTrackId = playingId,
@@ -462,6 +463,7 @@ private fun LazyListScope.homeTracks(
         val large = mode == PlaylistViewMode.DETAILS
         itemsIndexed(tracks, key = { _, t -> "${keyPrefix}_${t.id}" }) { index, track ->
             SongTableRow(
+                swipeTrack = track,
                 trackTitle = track.title,
                 artist = track.artist,
                 duration = null,

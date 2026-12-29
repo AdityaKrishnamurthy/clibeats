@@ -284,16 +284,23 @@ class YouTubeMusicProvider
                 return ProviderResult.Success(visionOs.url)
             }
 
-            // When VisionOS is unavailable (e.g. unit tests), try PRIMARY InnerTube client before NewPipe.
+            // When VisionOS is unavailable (tests) or failed/skipped in production, try direct fast
+            // InnerTube clients (~200 ms, un-ciphered ANDROID_VR) before falling back to slow NewPipe.
+            val fastClients =
+                when {
+                    visionOsStreamResolver != null -> listOf(YouTubeClientStrategy.SECONDARY)
+                    !skipFastPath -> listOf(YouTubeClientStrategy.PRIMARY)
+                    else -> emptyList()
+                }
             val fast =
-                if (skipFastPath || visionOsStreamResolver != null) {
+                if (fastClients.isEmpty()) {
                     null
                 } else {
                     resolveWithInnerTube(
                         rawId = rawId,
                         traceId = traceId,
                         options = StreamExtractOptions(tier = tier, preferMp4Container = useMp4),
-                        clients = listOf(YouTubeClientStrategy.PRIMARY),
+                        clients = fastClients,
                         timeoutMs = FAST_PATH_TIMEOUT_MS,
                         poTokenResult = null,
                     )
@@ -513,6 +520,6 @@ private fun recordStreamSuccess(
 }
 
 private const val BITS_PER_KBIT = 1000
-private const val FAST_PATH_TIMEOUT_MS = 3_500L
+private const val FAST_PATH_TIMEOUT_MS = 5_000L
 private const val MAX_RADIO_PAGES = 4
 private const val FULL_PATH_TIMEOUT_MS = 20_000L

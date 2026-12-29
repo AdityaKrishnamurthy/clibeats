@@ -54,7 +54,10 @@ class AutomixFader
         }
 
         override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat =
-            if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) inputAudioFormat else AudioFormat.NOT_SET
+            when (inputAudioFormat.encoding) {
+                C.ENCODING_PCM_16BIT, C.ENCODING_PCM_FLOAT -> inputAudioFormat
+                else -> AudioFormat.NOT_SET
+            }
 
         override fun queueInput(inputBuffer: ByteBuffer) {
             if (!inputBuffer.hasRemaining()) return
@@ -77,12 +80,12 @@ class AutomixFader
                 return
             }
             inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
-            while (inputBuffer.remaining() >= channels * 2) {
-                var peak = 0
+            val floating = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+            val bytes = if (floating) Float.SIZE_BYTES else Short.SIZE_BYTES
+            while (inputBuffer.remaining() >= channels * bytes) {
+                var peak = 0.0
                 repeat(channels) {
-                    val sample = inputBuffer.short.toInt()
-                    peak = maxOf(peak, abs(sample))
-                    output.putShort(if (passThrough) sample.toShort() else (sample * gain).roundToInt().toShort())
+                    peak = maxOf(peak, samplePeak(inputBuffer, output, floating))
                 }
                 quietFrames = if (peak < QUIET_LEVEL) quietFrames + 1 else 0
                 if (gain != target) gain = if (gain < target) minOf(target, gain + step) else maxOf(target, gain - step)
@@ -92,6 +95,21 @@ class AutomixFader
             quietMs = quietFrames * 1000 / rate
             output.flip()
         }
+
+        private fun samplePeak(
+            input: ByteBuffer,
+            output: ByteBuffer,
+            floating: Boolean,
+        ): Double =
+            if (floating) {
+                val sample = input.float
+                output.putFloat(sample * gain)
+                abs(sample) * PCM_SCALE
+            } else {
+                val sample = input.short.toInt()
+                output.putShort((sample * gain).roundToInt().toShort())
+                abs(sample.toDouble())
+            }
 
         private companion object {
             /** About -50 dBFS: room tone and fade tails, not quiet passages of music. */

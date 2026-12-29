@@ -25,7 +25,10 @@ import com.clibeats.domain.repository.LibraryRepository
 import com.clibeats.domain.repository.PlaybackRepository
 import com.clibeats.domain.repository.PlaylistRepository
 import com.clibeats.playback.AudioOutputMonitor
+import com.clibeats.presentation.component.Notice
 import com.clibeats.presentation.component.Notices
+import com.clibeats.presentation.component.addSongs
+import com.clibeats.presentation.component.favorites
 import com.clibeats.presentation.component.isLocalFilePlaylist
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -109,6 +113,7 @@ class PlayerViewModel
         /** Animated covers found next to local songs; null in tests. */
         animatedArtwork: com.clibeats.data.scan.AnimatedArtworkIndex? = null,
         onlineMotionArtwork: OnlineMotionArtwork? = null,
+        precision: com.clibeats.playback.PrecisionController? = null,
     ) : ViewModel() {
         init {
             lyricsPrefetcher?.start()
@@ -116,14 +121,24 @@ class PlayerViewModel
 
         val playbackState: StateFlow<PlaybackState> = playbackRepository.playbackState
 
-        private val animatedCoversEnabled = appPreferences?.animatedCovers ?: flowOf(true)
+        val animatedCoversEnabled: StateFlow<Boolean> =
+            (appPreferences?.animatedCovers ?: flowOf(true))
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
+
+        val animatedBackground: StateFlow<Boolean> =
+            (appPreferences?.animatedBackground ?: flowOf(true))
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
+
+        private val motionNeeded =
+            combine(animatedCoversEnabled, animatedBackground) { cover, bg -> cover || bg }
+                .distinctUntilChanged()
 
         /** The playing song's local cover animation URI and track ID. */
         val animatedCover: StateFlow<Pair<String, String>?> =
             combine(
                 playbackState,
                 animatedArtwork?.covers ?: flowOf(emptyMap()),
-                animatedCoversEnabled,
+                motionNeeded,
             ) { state, covers, enabled ->
                 val id = state.currentTrack?.id?.takeIf { enabled }
                 id?.let { covers[it]?.let { uri -> it to uri } }
@@ -132,21 +147,36 @@ class PlayerViewModel
 
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         val onlineAnimatedCover: StateFlow<Pair<String, String>?> =
-            combine(playbackState, animatedCoversEnabled) { state, enabled ->
+            combine(playbackState, motionNeeded) { state, enabled ->
                 state.currentTrack?.takeIf { enabled && it.providerId == "youtube_music" }
             }
                 .distinctUntilChanged { previous, next -> previous?.id == next?.id }
                 .flatMapLatest { track ->
                     flow {
                         emit(null)
-                        if (track != null) onlineMotionArtwork?.find(track)?.let { emit(track.id to it) }
+                        if (track == null) return@flow
+                        // Wait until the song starts playing so Apple Music lookups never compete with audio loading.
+                        val ready =
+                            playbackState.first { state ->
+                                state.currentTrack?.id != track.id || (state.isPlaying && !state.bufferingToPlay)
+                            }
+                        if (ready.currentTrack?.id == track.id) {
+                            onlineMotionArtwork?.find(track)?.let { emit(track.id to it) }
+                        }
                     }
                 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
 
         /** Player output volume, 0..1; shown on Now Playing next to the equalizer shortcut. */
         val volume: StateFlow<Float> = playbackRepository.volume
 
+        /** Extra post-100% volume boost, 0..1 (100%..200% / 0..+12 dB), controlled inline on Now Playing. */
+        val volumeBoost: StateFlow<Float> = playbackRepository.volumeBoost
+
         fun setVolume(volume: Float) = playbackRepository.setVolume(volume)
+
+        fun setVolumeBoost(boost: Float) = playbackRepository.setVolumeBoost(boost)
+
+        fun resetVolumeBoost() = playbackRepository.resetVolumeBoost()
 
         /** Show each lyric line's translation under it (remembered). */
         val showTranslation: StateFlow<Boolean> =
@@ -247,6 +277,7 @@ class PlayerViewModel
                 }
                 synchronized(enriched) { enriched.keys.removeAll { it.first == track.id } }
                 lyricsReload.update { it + 1 }
+                notices?.show(if (provider == null) "Lyrics source · Auto" else "Lyrics source changed")
             }
         }
 
@@ -270,12 +301,21 @@ class PlayerViewModel
                                 emit(track to LyricsState.Idle)
                                 return@transformLatest
                             }
-                            // Usually already fetched in the background: show it at once, with no loading flash.
+                            val cached = if (track.providerId == LOCAL_PROVIDER) null else onlineLyrics?.cached(track)
+                            if (cached != null) emit(track to loaded(cached))
+                            // Let the active online song finish initial buffering before hitting lyrics servers.
+                            if (track.providerId != LOCAL_PROVIDER && playbackState.value.bufferingToPlay) {
+                                withTimeoutOrNull(AUDIO_PRIORITY_WAIT_MS) {
+                                    playbackState.first {
+                                        it.currentTrack?.id != track.id || it.isPlaying || !it.bufferingToPlay
+                                    }
+                                }
+                            }
                             val result =
                                 coroutineScope {
                                     val load = async { loadLyrics(track) }
                                     withTimeoutOrNull(INSTANT_MS) { load.await() } ?: run {
-                                        emit(track to LyricsState.Loading)
+                                        if (cached == null) emit(track to LyricsState.Loading)
                                         load.await()
                                     }
                                 }
@@ -290,7 +330,7 @@ class PlayerViewModel
                 return found?.let(::loaded) ?: LyricsState.None
             }
             val repo = onlineLyrics ?: return LyricsState.None
-            return when (val result = runCatching { repo.lyricsFor(track) }.getOrNull()) {
+            return when (val result = runCatching { repo.lyricsFor(track, preferSyllables = true) }.getOrNull()) {
                 is OnlineLyricsResult.Found -> loaded(result.lyrics)
                 OnlineLyricsResult.NotFound -> LyricsState.None
                 OnlineLyricsResult.Unreachable, null -> LyricsState.Offline
@@ -356,6 +396,8 @@ class PlayerViewModel
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 0L)
 
         /** Where the music is playing (null in previews/tests). */
+        val outputDetails = precision?.output ?: MutableStateFlow(com.clibeats.playback.OutputDetails())
+
         val audioOutput: StateFlow<AudioOutput>? = audioOutputMonitor?.current
 
         fun refreshAudioOutput() {
@@ -409,16 +451,6 @@ class PlayerViewModel
                 .transformLatest { message ->
                     emit(message)
                     delay(MESSAGE_MS)
-                    emit(null)
-                }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
-
-        /** Short confirmation (e.g. "Added to queue"), shown above the player bar for a moment. */
-        @Suppress("OPT_IN_USAGE")
-        val notice: StateFlow<String?> =
-            (notices?.messages ?: emptyFlow())
-                .transformLatest { message ->
-                    emit(message)
-                    delay(NOTICE_MS)
                     emit(null)
                 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
 
@@ -541,7 +573,8 @@ class PlayerViewModel
 
         fun toggleLike() {
             val track = playbackState.value.currentTrack ?: return
-            viewModelScope.launch { runCatching { libraryRepository?.toggleLike(track) } }
+            val library = libraryRepository ?: return
+            viewModelScope.launch { (notices ?: Notices()).favorites(library, listOf(track), toggle = true) }
         }
 
         private fun showHint(
@@ -598,7 +631,8 @@ class PlayerViewModel
             playlistId: String,
         ) {
             viewModelScope.launch {
-                runCatching { playlistRepository?.addTrackToPlaylist(playlistId, track) }
+                val repo = playlistRepository ?: return@launch
+                (notices ?: Notices()).addSongs(repo, listOf(track), playlistId)
             }
         }
 
@@ -617,6 +651,13 @@ class PlayerViewModel
                     playbackRepository.startSleepTimer(minutes)
                 }
             }
+            if (minutes != null && minutes <= 0) {
+                notices?.show("Sleep timer cancelled")
+            } else {
+                val text =
+                    if (minutes == null) "Playback will stop after this song" else "Sleep timer set for $minutes min"
+                notices?.post(Notice(text, label = "Cancel") { setSleepTimer(0) })
+            }
         }
 
         private companion object {
@@ -629,6 +670,7 @@ class PlayerViewModel
 
             /** Lyrics ready within this long show straight away, without the loading line. */
             const val INSTANT_MS = 250L
+            const val AUDIO_PRIORITY_WAIT_MS = 2_500L
         }
     }
 

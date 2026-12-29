@@ -129,11 +129,38 @@ internal class PlayerQueueExecutor(
         updateState()
     }
 
+    fun skipToNext() {
+        if (player.hasNextMediaItem()) {
+            player.seekToNextMediaItem()
+            resumeIdleSelection()
+        }
+    }
+
+    fun skipToPrevious() {
+        if (player.hasPreviousMediaItem()) {
+            player.seekToPreviousMediaItem()
+            resumeIdleSelection()
+        } else if (player.mediaItemCount > 0) {
+            player.seekTo(0L)
+        }
+    }
+
+    private fun resumeIdleSelection() {
+        if (player.playbackState == Player.STATE_IDLE && player.playWhenReady) startSelection()
+    }
+
     fun skipToIndex(index: Int) {
         if (index in 0 until queueController.size()) {
             player.seekTo(index, 0L)
-            player.play()
+            startSelection()
         }
+    }
+
+    private fun startSelection() {
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        startPlaybackService()
+        player.play()
+        updateState()
     }
 
     fun playForward(track: Track) =
@@ -144,14 +171,11 @@ internal class PlayerQueueExecutor(
             if (existing != null) {
                 player.seekTo(existing, 0L)
             } else {
-                startPlaybackService()
                 val index = queueController.insertAt((current + 1).coerceIn(0, queueController.size()), track)
                 player.addMediaItem(index, toMediaItem(track))
                 player.seekTo(index, 0L)
-                player.prepare()
             }
-            player.play()
-            updateState()
+            startSelection()
         }
 
     fun playBeforeCurrent(track: Track) =

@@ -15,7 +15,6 @@ import com.clibeats.domain.model.Track
 import com.clibeats.domain.provider.MusicProvider
 import com.clibeats.domain.provider.ProviderRegistry
 import com.clibeats.domain.provider.ProviderResult
-import com.clibeats.domain.repository.PlaylistRepository
 import com.clibeats.playback.StreamResolver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -38,7 +37,6 @@ internal class HomeFeedCoordinator(
     private val streamResolver: StreamResolver? = null,
     private val homeFeedRepository: HomeFeedRepository? = null,
     private val localHomeRepository: LocalHomeRepository? = null,
-    private val playlistRepository: PlaylistRepository? = null,
 ) {
     private val trendingCache = mutableMapOf<String, List<Track>>()
     private val feedCache = mutableMapOf<String, HomeFeed>()
@@ -182,41 +180,13 @@ internal class HomeFeedCoordinator(
         val localTracks = _local.value?.collections?.get(item.browseId) ?: yourCollections[item.browseId]
         val repo = homeFeedRepository
         openJob?.cancel()
-        when {
-            localTracks != null -> _opened.value = OpenedCollection(item, tracks = localTracks)
-            repo == null -> Unit
-            item.browseId.startsWith(HomeFeedRepository.SPOTIFY_PREFIX) -> {
-                _opened.value = OpenedCollection(item)
-                val chartId = item.browseId.removePrefix(HomeFeedRepository.SPOTIFY_PREFIX)
-                openJob =
-                    scope.launch {
-                        repo.spotifyChart(chartId).collect { p ->
-                            _opened.value =
-                                OpenedCollection(
-                                    item = item,
-                                    tracks = p.tracks.takeIf { it.isNotEmpty() || p.done },
-                                    failed = p.done && p.tracks.isEmpty(),
-                                    progress = if (p.done) null else "finding songs ${p.tried}/${p.total}\u2026",
-                                )
-                        }
-                    }
-            }
-            else -> {
-                _opened.value = OpenedCollection(item)
-                openJob =
-                    scope.launch {
-                        val page = repo.collection(item.browseId)
-                        _opened.value =
-                            if (page == null) {
-                                OpenedCollection(item, failed = true)
-                            } else {
-                                OpenedCollection(item, tracks = page.second, title = page.first.ifBlank { item.title })
-                            }
-                        if (page != null && page.second.isNotEmpty()) {
-                            streamResolver?.warmTracks(page.second, WARM_COLLECTION_COUNT)
-                        }
-                    }
-            }
+        if (localTracks != null) {
+            _opened.value = OpenedCollection(item, tracks = localTracks)
+        } else if (repo != null) {
+            openJob =
+                _opened.loadCollection(scope, repo, networkMonitor, item) {
+                    streamResolver?.warmTracks(it, WARM_COLLECTION_COUNT)
+                }
         }
     }
 
@@ -239,17 +209,6 @@ internal class HomeFeedCoordinator(
             if (applyToVisible && _selectedMood.value == null && loaded != null) {
                 _feed.value = FeedState.Loaded(swap(loaded.feed))
             }
-        }
-    }
-
-    suspend fun saveCollection(
-        name: String,
-        tracks: List<Track>,
-    ) {
-        val repo = playlistRepository ?: return
-        runCatching {
-            val id = repo.createAppPlaylist(name, emptyList())
-            tracks.forEach { repo.addTrackToPlaylist(id, it) }
         }
     }
 

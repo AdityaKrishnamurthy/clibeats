@@ -13,7 +13,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,8 +43,9 @@ fun ArtistDetailScreen(
     onBack: () -> Unit = {},
     viewModel: EntityDetailViewModel = hiltViewModel(),
 ) {
-    LaunchedEffect(route.artistName, route.browseId, route.providerId) {
+    DisposableEffect(route.artistName, route.browseId, route.providerId) {
         viewModel.loadArtist(route.artistName, route.browseId, route.providerId)
+        onDispose { viewModel.close() }
     }
     EntityDetailContent(
         fallbackTitle = route.artistName,
@@ -95,13 +96,15 @@ internal fun EntityDetailContent(
             is EntityDetailUiState.Error ->
                 DetailStateScaffold(title = fallbackTitle, onBack = onBack) {
                     Text(
-                        text = current.message,
+                        text = "${current.message}  ·  Retry",
+                        modifier = Modifier.clickable(role = Role.Button, onClick = viewModel::retry).padding(16.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = CliBeatsTextSecondary,
                     )
                 }
             is EntityDetailUiState.Success ->
                 PlaylistDetailView(
+                    headerActions = if (current.incomplete) listOf("[ RETRY ]" to viewModel::retry) else emptyList(),
                     title = current.title,
                     subtitle = current.subtitle ?: fallbackSubtitle(current.tracks),
                     tracks = current.tracks,

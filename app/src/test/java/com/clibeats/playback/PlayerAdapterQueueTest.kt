@@ -4,6 +4,7 @@ package com.clibeats.playback
 
 import android.content.Context
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.clibeats.domain.model.RepeatMode
@@ -17,6 +18,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
@@ -46,6 +48,69 @@ class PlayerAdapterQueueTest {
             streamUrl = null,
             providerId = "local",
         )
+
+    @Test
+    fun selectingAnotherSongAfterFailurePreparesIdlePlayer() {
+        adapter.setQueue(listOf(track("one"), track("two")))
+        whenever(exoPlayer.playbackState).thenReturn(Player.STATE_IDLE)
+        adapter.skipToIndex(1)
+        verify(exoPlayer).seekTo(1, 0L)
+        verify(exoPlayer, times(2)).prepare()
+        verify(exoPlayer, times(2)).play()
+    }
+
+    @Test
+    fun healthyQueueSelectionDoesNotRestartPlaybackPipeline() {
+        adapter.setQueue(listOf(track("one"), track("two")))
+        whenever(exoPlayer.playbackState).thenReturn(Player.STATE_READY)
+        adapter.skipToIndex(1)
+        verify(exoPlayer).seekTo(1, 0L)
+        verify(exoPlayer).prepare()
+        verify(exoPlayer, never()).replaceMediaItem(any(), any())
+    }
+
+    @Test
+    fun nextAfterErrorResumesOnlyWhenPlaybackWasRequested() {
+        whenever(exoPlayer.hasNextMediaItem()).thenReturn(true)
+        whenever(exoPlayer.playbackState).thenReturn(Player.STATE_IDLE)
+        whenever(exoPlayer.mediaItemCount).thenReturn(2)
+        whenever(exoPlayer.playWhenReady).thenReturn(false)
+        adapter.skipToNext()
+        verify(exoPlayer, never()).prepare()
+        whenever(exoPlayer.playWhenReady).thenReturn(true)
+        adapter.skipToNext()
+        verify(exoPlayer).prepare()
+        verify(exoPlayer).play()
+    }
+
+    @Test
+    fun malformedStreamRetriesAtSamePositionWithoutReusingOldLink() {
+        val listener = argumentCaptor<Player.Listener>()
+        verify(exoPlayer).addListener(listener.capture())
+        val song = track().copy(providerId = "youtube_music", streamUrl = "https://example.org/broken")
+        adapter.setQueue(listOf(song))
+        whenever(exoPlayer.currentPosition).thenReturn(12000L)
+        val error = PlaybackException("bad audio", null, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED)
+        listener.firstValue.onPlayerError(error)
+        verify(cacheManager).preferAlternateFormat(song.providerId, song.id)
+        verify(exoPlayer).replaceMediaItem(eq(0), any())
+        verify(exoPlayer).seekTo(0, 12000L)
+        assertThat(adapter.queueFlow.value.single().streamUrl).isNull()
+    }
+
+    @Test
+    fun connectionTimeout_retriesCurrentStreamWithoutSwitchingContainers() {
+        val listener = argumentCaptor<Player.Listener>()
+        verify(exoPlayer).addListener(listener.capture())
+        adapter.setQueue(listOf(track().copy(providerId = "youtube_music")))
+        val error = PlaybackException("timeout", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
+
+        listener.firstValue.onPlayerError(error)
+
+        verify(exoPlayer, times(2)).prepare()
+        verify(exoPlayer, never()).replaceMediaItem(any(), any())
+        verify(cacheManager, never()).preferAlternateFormat(any(), any())
+    }
 
     @Test
     fun setQueue_buildsMediaItemsFromTracksInOrder() {

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.clibeats.data.preferences.AppPreferences
 import com.clibeats.domain.model.Track
 import com.clibeats.domain.repository.PlaybackRepository
+import com.clibeats.presentation.component.Notices
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,6 +23,7 @@ class QueueViewModel
     constructor(
         private val playbackRepository: PlaybackRepository,
         private val appPreferences: AppPreferences? = null,
+        private val notices: Notices = Notices(),
     ) : ViewModel() {
         val uiState: StateFlow<QueueUiState> =
             combine(
@@ -53,7 +55,8 @@ class QueueViewModel
         fun toggleAutoplay() {
             viewModelScope.launch {
                 val current = autoplayEnabled.value
-                appPreferences?.setAutoplayEnabled(!current)
+                val message = if (current) "Autoplay disabled" else "Autoplay enabled"
+                notices.confirm(message) { appPreferences?.setAutoplayEnabled(!current) }
             }
         }
 
@@ -62,6 +65,14 @@ class QueueViewModel
             to: Int,
         ) {
             playbackRepository.moveTrackInQueue(from, to)
+        }
+
+        fun removeWithUndo(
+            index: Int,
+            track: Track,
+        ) {
+            onRemove(index)
+            notices.undo("Removed from queue") { undoRemove(index, track) }
         }
 
         fun onRemove(index: Int) {
@@ -78,6 +89,7 @@ class QueueViewModel
 
         fun onClear() {
             playbackRepository.clearQueue()
+            notices.show("Queue cleared")
         }
 
         /** Songs autoplay's radio added (shown below a "from radio" divider). */
@@ -86,6 +98,7 @@ class QueueViewModel
         /** [ RADIO ]: drop the radio songs to come and start a new radio from the song playing now. */
         fun onRefreshRadio() {
             playbackRepository.refreshRadio()
+            notices.show("Refreshing radio…")
         }
 
         fun onShuffle() {

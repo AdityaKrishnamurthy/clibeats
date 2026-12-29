@@ -151,6 +151,7 @@ fun PlaylistScreen(
                             onBackClick = { viewModel.selectPlaylist(null) },
                             onTrackClick = { shown, index -> viewModel.playPlaylist(shown, index, "♥ Favorites") },
                             onRemoveClick = viewModel::removeFromFavorites,
+                            onRemoveMany = viewModel::removeFavorites,
                             removeLabel = "Remove from favorites",
                             onReorder = viewModel::reorderFavorites,
                             onSwipeRight = trackActions::swipeRight,
@@ -245,7 +246,7 @@ fun PlaylistScreen(
                                 } else {
                                     { picked ->
                                         val gone = picked.mapTo(HashSet()) { it.id }
-                                        viewModel.reorderPlaylist(selected.id, tracks.filterNot { it.id in gone })
+                                        viewModel.removeSongs(selected.id, gone)
                                     }
                                 },
                             removeLabel = "Remove from playlist",

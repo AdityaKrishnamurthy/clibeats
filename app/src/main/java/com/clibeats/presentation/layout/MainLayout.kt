@@ -5,21 +5,15 @@ package com.clibeats.presentation.layout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
@@ -33,12 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.imageLoader
@@ -47,13 +39,9 @@ import com.clibeats.domain.model.PlaybackState
 import com.clibeats.presentation.component.PlayerBar
 import com.clibeats.presentation.component.TrackArtwork
 import com.clibeats.presentation.navigation.MainTab
-import com.clibeats.presentation.player.DownloadBanner
 import com.clibeats.presentation.player.NowPlayingScreen
 import com.clibeats.presentation.player.PlayerViewModel
-import com.clibeats.presentation.theme.CliBeatsDestructive
-import com.clibeats.presentation.theme.CliBeatsDivider
 import com.clibeats.presentation.theme.CliBeatsSurface
-import com.clibeats.presentation.theme.LocalAccentColor
 import com.clibeats.presentation.update.UpdateStatusBar
 import com.clibeats.util.ARTWORK_FULL_PX
 import com.clibeats.util.artworkUrlFor
@@ -64,6 +52,7 @@ fun MainLayout(
     activeTab: MainTab = MainTab.HOME,
     onTabSelected: (MainTab) -> Unit = {},
     onQueueClick: () -> Unit = {},
+    onViewPlaylist: (String) -> Unit = {},
     onOpenEqualizer: () -> Unit = {},
     /** True while the equalizer is on screen (it opens over the app, from Now Playing). */
     equalizerOpen: Boolean = false,
@@ -88,7 +77,10 @@ fun MainLayout(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val density = LocalDensity.current
+    var contentBottom by remember { mutableStateOf(0f) }
+    var rootBottom by remember { mutableStateOf(0f) }
+    Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { rootBottom = it.boundsInRoot().bottom }) {
         NavigationSuiteScaffold(
             navigationSuiteItems = {
                 buildNavItems(
@@ -111,6 +103,7 @@ fun MainLayout(
                     modifier =
                         Modifier
                             .weight(1f)
+                            .onGloballyPositioned { contentBottom = it.boundsInRoot().bottom }
                             .fillMaxSize()
                             .background(MaterialTheme.colorScheme.background),
                 ) {
@@ -145,6 +138,20 @@ fun MainLayout(
                 },
             )
         }
+        FeedbackHost(
+            player = playerViewModel,
+            modifier =
+                if (showNowPlaying) {
+                    Modifier.align(androidx.compose.ui.Alignment.TopCenter).statusBarsPadding()
+                } else {
+                    val inset = with(density) { (rootBottom - contentBottom).coerceAtLeast(0f).toDp() }
+                    Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = inset)
+                },
+            atTop = showNowPlaying,
+        ) { id ->
+            showNowPlaying = false
+            onViewPlaylist(id)
+        }
     }
 }
 
@@ -159,18 +166,7 @@ private fun PlayerBarHost(
 ) {
     val playbackState by playerViewModel.playbackMetadata.collectAsStateWithLifecycle()
     val positionState = playerViewModel.positionMs.collectAsStateWithLifecycle()
-    val playerMessage by playerViewModel.playerMessage.collectAsStateWithLifecycle()
     val queueSize = playerViewModel.queue.collectAsStateWithLifecycle().value.size
-    val notice by playerViewModel.notice.collectAsStateWithLifecycle()
-    val downloadBanner by playerViewModel.downloadBanner.collectAsStateWithLifecycle()
-    val banner =
-        when {
-            playerMessage != null -> DownloadBanner(text = playerMessage!!, isError = true)
-            notice != null && (downloadBanner == null || !notice!!.startsWith("Downloading ")) ->
-                DownloadBanner(text = notice!!)
-            else -> downloadBanner
-        }
-    PlayerMessageLine(banner)
     val context = LocalContext.current
     val artworkUrl = playbackState.currentTrack?.artworkUrl
     LaunchedEffect(artworkUrl) {
@@ -202,54 +198,6 @@ private fun PlayerBarHost(
         source = playingFromLabel(playbackState),
     )
 }
-
-@Suppress("FunctionNaming")
-@Composable
-private fun PlayerMessageLine(banner: DownloadBanner?) {
-    val last = remember { arrayOf(DownloadBanner(text = "", isError = true)) }
-    banner?.let { last[0] = it }
-    val active = last[0]
-    val accent = LocalAccentColor.current
-    val color = if (active.isError) CliBeatsDestructive else accent
-    AnimatedVisibility(visible = banner != null, enter = fadeIn(), exit = fadeOut()) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .background(CliBeatsSurface)
-                    .border(1.dp, color),
-        ) {
-            Text(
-                text = if (active.isError) "! ${active.text}" else "> ${active.text}",
-                style = MaterialTheme.typography.labelMedium,
-                color = color,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-            val pct = active.progressPercent
-            if (pct != null) {
-                if (pct > 0) {
-                    LinearProgressIndicator(
-                        progress = { pct / PROGRESS_SCALE },
-                        modifier = Modifier.fillMaxWidth().height(2.dp),
-                        color = accent,
-                        trackColor = CliBeatsDivider,
-                    )
-                } else {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().height(2.dp),
-                        color = accent,
-                        trackColor = CliBeatsDivider,
-                    )
-                }
-            }
-        }
-    }
-}
-
-private const val PROGRESS_SCALE = 100f
 
 private fun NavigationSuiteScope.buildNavItems(
     activeTab: MainTab,

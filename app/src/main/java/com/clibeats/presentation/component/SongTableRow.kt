@@ -8,10 +8,6 @@ package com.clibeats.presentation.component
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -26,16 +22,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -44,7 +34,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.clibeats.domain.model.SwipeAction
 import com.clibeats.presentation.theme.CliBeatsAccent
 import com.clibeats.presentation.theme.CliBeatsBackground
 import com.clibeats.presentation.theme.CliBeatsDivider
@@ -95,6 +84,7 @@ fun SongTableRow(
     dimmed: Boolean = false,
     /** Short text shown instead of the length, e.g. "QUEUED" or "42%". */
     status: String? = null,
+    swipeTrack: com.clibeats.domain.model.Track? = null,
 ) {
     val accent = LocalAccentColor.current
     val haptic = LocalHapticFeedback.current
@@ -106,44 +96,11 @@ fun SongTableRow(
         else -> CliBeatsBackground
     }
 
-    // Swipe right = add to queue, swipe left = add to favorites (row follows the finger, snaps back). Either can
-    // be turned off in Settings → Gestures.
-    val gestureSettings = LocalGestureSettings.current
-    val onSwipeRight = onSwipeRight.takeIf { swipeRightAlwaysOn || gestureSettings.songSwipeRight != SwipeAction.OFF }
-    val onSwipeLeft = onSwipeLeft.takeIf { gestureSettings.songSwipeLeft != SwipeAction.OFF }
-    var dragX by remember { mutableFloatStateOf(0f) }
-    val swipeModifier =
-        if (onSwipeRight == null && onSwipeLeft == null) {
-            Modifier
-        } else {
-            Modifier.pointerInput(onSwipeRight, onSwipeLeft) {
-                val threshold = SWIPE_THRESHOLD_DP.dp.toPx()
-                val maxRight = if (onSwipeRight != null) threshold * SWIPE_MAX_FACTOR else 0f
-                val maxLeft = if (onSwipeLeft != null) -threshold * SWIPE_MAX_FACTOR else 0f
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    // Only claim a direction this row handles; the other is left to the tab pager.
-                    val start =
-                        awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-                            val handled = if (over > 0f) onSwipeRight != null else onSwipeLeft != null
-                            if (handled) change.consume()
-                        } ?: return@awaitEachGesture
-                    dragX = 0f
-                    val completed =
-                        horizontalDrag(start.id) { change ->
-                            dragX = (dragX + change.positionChange().x).coerceIn(maxLeft, maxRight)
-                            change.consume()
-                        }
-                    if (completed && dragX > threshold) onSwipeRight?.invoke()
-                    if (completed && dragX < -threshold) onSwipeLeft?.invoke()
-                    dragX = 0f
-                }
-            }
-        }
-
-    Box(modifier = modifier.fillMaxWidth().then(swipeModifier)) {
+    val swipe = songSwipe(swipeTrack, onSwipeRight, onSwipeLeft, swipeRightAlwaysOn)
+    val dragX = swipe.offset
+    Box(modifier = modifier.fillMaxWidth().then(swipe.modifier)) {
         if (dragX != 0f) {
-            SwipeHint(dragX, swipeRightLabel ?: gestureSettings.songSwipeRight.hint, gestureSettings.songSwipeLeft.hint)
+            SwipeHint(dragX, swipeRightLabel ?: swipe.label, swipe.secondary)
         }
         Column(
             modifier = Modifier
@@ -161,7 +118,9 @@ fun SongTableRow(
                         .background(rowBackground)
                         .semantics {
                             contentDescription = semanticsDescription
-                            if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions
+                            if (accessibilityActions.isNotEmpty() || swipe.actions.isNotEmpty()) {
+                                customActions = accessibilityActions + swipe.actions
+                            }
                         }
                         .combinedClickable(
                             onClickLabel = "Play",
@@ -328,25 +287,23 @@ fun SongTableHeader(
     }
 }
 
-private const val SWIPE_THRESHOLD_DP = 72
-private const val SWIPE_MAX_FACTOR = 1.5f
-
-/** Revealed behind the row while dragging: "+ QUEUE" (dragging right) or "♥ FAVORITE" (dragging left). */
 @Suppress("FunctionNaming")
 @Composable
 private fun BoxScope.SwipeHint(
     dragX: Float,
-    rightLabel: String,
-    leftLabel: String,
+    label: String,
+    secondary: Boolean,
 ) {
     val right = dragX > 0f
     Text(
-        text = if (right) rightLabel else leftLabel,
+        text = label,
         style = MaterialTheme.typography.labelMedium,
         color = CliBeatsAccent,
         modifier =
             Modifier
                 .align(if (right) Alignment.CenterStart else Alignment.CenterEnd)
+                .background(CliBeatsAccent.copy(alpha = if (secondary) SELECTED_ALPHA else 0f))
+                .padding(vertical = 8.dp)
                 .padding(horizontal = 16.dp),
     )
 }

@@ -12,6 +12,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,8 +32,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
@@ -55,8 +58,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,6 +79,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -155,6 +157,7 @@ fun NowPlayingScreen(
     val track = state.currentTrack
     val queue by viewModel.queue.collectAsStateWithLifecycle()
     val volume by viewModel.volume.collectAsStateWithLifecycle()
+    val volumeBoost by viewModel.volumeBoost.collectAsStateWithLifecycle()
 
     // Match the screen to the album art (Symfonium-style): a deep tint of the cover at the top fading into
     // the theme background, and the cover's vivid colour as the accent. Fades between songs.
@@ -244,6 +247,8 @@ fun NowPlayingScreen(
     // The finger moves this value directly; the snap animation runs only after letting go, so the two never
     // fight (which used to leave it stuck halfway).
     val lyricsState by viewModel.lyrics.collectAsStateWithLifecycle()
+    val animatedCoversEnabled by viewModel.animatedCoversEnabled.collectAsStateWithLifecycle()
+    val animatedBackground by viewModel.animatedBackground.collectAsStateWithLifecycle()
     val animatedCover by viewModel.animatedCover.collectAsStateWithLifecycle()
     val onlineAnimatedCover by viewModel.onlineAnimatedCover.collectAsStateWithLifecycle()
     val showTranslation by viewModel.showTranslation.collectAsStateWithLifecycle()
@@ -275,6 +280,19 @@ fun NowPlayingScreen(
     val showLyrics by remember { derivedStateOf { lyricsProgress > 0f } }
     val compactHeader by remember { derivedStateOf { lyricsProgress >= COMPACT_AT } }
     val lyricsDragPx = with(LocalDensity.current) { LYRICS_DRAG_DP.dp.toPx() }
+
+    val activeAnimatedUri = animatedCover?.takeIf { it.first == track?.id }?.second
+    val activeMotionUrl = onlineAnimatedCover?.takeIf { it.first == track?.id }?.second
+    val showForegroundMotion = showArtwork && animatedCoversEnabled
+    val syncedAnimatedHolder =
+        rememberSyncedAnimatedDrawable(
+            uri = activeAnimatedUri.takeIf { showForegroundMotion || animatedBackground },
+            playing = state.isPlaying && (showForegroundMotion || animatedBackground),
+        )
+    val mirroredMotionFrame =
+        remember(activeMotionUrl, animatedBackground) {
+            mutableStateOf<android.graphics.Bitmap?>(null)
+        }
 
     fun settleLyrics(
         open: Boolean,
@@ -382,6 +400,14 @@ fun NowPlayingScreen(
                 topTint = topTint,
                 base = themeBackground,
                 lightTheme = lightTheme,
+                animatedBackground = animatedBackground,
+                animatedHolder = syncedAnimatedHolder,
+                mirroredMotionFrame = mirroredMotionFrame,
+                directMotionUrl =
+                    activeMotionUrl.takeIf {
+                        animatedBackground && syncedAnimatedHolder == null && !showForegroundMotion
+                    },
+                playing = state.isPlaying,
             )
             BoxWithConstraints(
                 modifier =
@@ -510,7 +536,7 @@ fun NowPlayingScreen(
                             Box(
                                 modifier =
                                     Modifier
-                                        // Height first: on short screens the cover shrinks cleanly.
+                                        .heightIn(max = layout.artworkLimit)
                                         .aspectRatio(1f, matchHeightConstraintsFirst = true)
                                         // Opening lyrics: the cover sinks toward its small spot above the controls.
                                         .graphicsLayer {
@@ -529,24 +555,23 @@ fun NowPlayingScreen(
                                     queue = coverQueue,
                                     currentIndex = state.currentIndex,
                                     currentTrackId = track?.id,
-                                    swipeEnabled = gestureSettings.playerSwipeToSkip && !showLyrics,
+                                    swipeEnabled = gestureSettings.artworkSwipe && !showLyrics,
                                     onSelectQueueIndex = viewModel::onSelectQueueIndex,
-                                    reverseSwipe = gestureSettings.reversePlayerSwipe,
                                 ) { pageTrack, isActive ->
                                     ArtworkPage(track = pageTrack)
-                                    if (isActive) {
-                                        val animatedUri = animatedCover?.takeIf { it.first == pageTrack.id }?.second
-                                        val motionUrl = onlineAnimatedCover?.takeIf { it.first == pageTrack.id }?.second
-                                        if (animatedUri != null && canPlayAnimatedArtwork) {
-                                            AnimatedArtwork(
-                                                uri = animatedUri,
-                                                playing = state.isPlaying && lyricsProgress < 1f,
+                                    if (isActive && animatedCoversEnabled && pageTrack.id == track?.id) {
+                                        val holder = syncedAnimatedHolder?.takeIf { activeAnimatedUri != null }
+                                        if (holder != null && canPlayAnimatedArtwork) {
+                                            SyncedAnimatedArtworkView(
+                                                holder = holder,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
-                                        } else if (motionUrl != null && lyricsProgress < 1f) {
+                                        } else if (activeMotionUrl != null && lyricsProgress < 1f) {
                                             OnlineAnimatedArtwork(
-                                                url = motionUrl,
+                                                url = activeMotionUrl,
                                                 playing = state.isPlaying,
+                                                mirrorFrames = animatedBackground,
+                                                onFrameMirrored = { mirroredMotionFrame.value = it },
                                                 modifier = Modifier.fillMaxSize(),
                                             )
                                         }
@@ -650,60 +675,30 @@ fun NowPlayingScreen(
                     // Room below the waveform; the volume row then sits between it and the action icons.
                     Spacer(Modifier.height(lerpDp(layout.afterWaveformGap, 4.dp, lyricsT)))
 
-                    // ── Volume + equalizer: the two controls that belong with the song (folded away with lyrics) ──
-                    Row(
+                    // ── Volume + boost + equalizer: belongs with the song (folded away with lyrics) ──
+                    NowPlayingVolumeBar(
+                        volume = volume,
+                        volumeBoost = volumeBoost,
+                        onVolumeChange = viewModel::setVolume,
+                        onVolumeBoostChange = viewModel::setVolumeBoost,
+                        onResetBoost = viewModel::resetVolumeBoost,
+                        onOpenEqualizer = onOpenEqualizer,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = lerpDp(layout.volumeRowHeight, 0.dp, lyricsT))
                                 .clipToBounds()
-                                .graphicsLayer { alpha = 1f - lyricsT }
-                                .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "VOL",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CliBeatsTextSecondary,
-                        )
-                        Slider(
-                            value = volume,
-                            thumb = {
-                                Box(
-                                    Modifier
-                                        .size(width = 4.dp, height = 20.dp)
-                                        .background(CliBeatsAccent, RoundedCornerShape(2.dp)),
+                                .graphicsLayer { alpha = 1f - lyricsT },
+                        trailingOutput = {
+                            if (audioOutput != null) {
+                                val activity = LocalContext.current
+                                AudioOutputChip(
+                                    output = audioOutput,
+                                    onClick = { viewModel.openOutputSwitcher(activity) },
                                 )
-                            },
-                            onValueChange = viewModel::setVolume,
-                            modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                            colors =
-                                SliderDefaults.colors(
-                                    thumbColor = CliBeatsAccent,
-                                    activeTrackColor = CliBeatsAccent,
-                                    inactiveTrackColor = CliBeatsBorderInactive,
-                                ),
-                        )
-                        Text(
-                            text = "${(volume * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CliBeatsAccent,
-                        )
-                        Text(
-                            text = "[ EQ ]",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = CliBeatsAccent,
-                            modifier =
-                                Modifier
-                                    .padding(start = 12.dp)
-                                    .clickable(onClickLabel = "Open equalizer", onClick = onOpenEqualizer)
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                        )
-                        if (audioOutput != null) {
-                            val activity = LocalContext.current
-                            AudioOutputChip(output = audioOutput, onClick = { viewModel.openOutputSwitcher(activity) })
-                        }
-                    }
+                            }
+                        },
+                    )
 
                     // ── Bottom actions: sleep timer · queue · add to playlist · favourite ──
                     Row(
@@ -797,13 +792,17 @@ fun NowPlayingScreen(
         }
 
         if (showFileInfo && track != null) {
+            val outputDetails by viewModel.outputDetails.collectAsStateWithLifecycle()
             AlertDialog(
                 onDismissRequest = { showFileInfo = false },
                 modifier = Modifier.border(1.dp, CliBeatsAccent),
                 title = { Text("> file --info") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        fileInfoRows(state).forEach { (label, value) ->
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        fileInfoRows(state, outputDetails).forEach { (label, value) ->
                             Column {
                                 Text(
                                     text = label.uppercase(),
@@ -1011,29 +1010,42 @@ private fun TransportControls(
  * text readable and leans toward the album colour. Uses the small cached thumbnail (instant; the blur hides
  * its size). Android 11 and older can't blur, so they keep the album-tinted gradient.
  */
-@Suppress("FunctionNaming")
+@Suppress("FunctionNaming", "LongParameterList")
 @Composable
 private fun GlassBackground(
     artworkUrl: String?,
     topTint: Color,
     base: Color,
     lightTheme: Boolean,
+    animatedBackground: Boolean = false,
+    animatedHolder: SyncedAnimatedDrawable? = null,
+    mirroredMotionFrame: androidx.compose.runtime.State<android.graphics.Bitmap?>,
+    directMotionUrl: String? = null,
+    playing: Boolean = false,
 ) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to topTint, GRADIENT_END to base)))
-    if (artworkUrl == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-    Crossfade(targetState = artworkUrl, animationSpec = tween(COLOR_FADE_MS), label = "glass") { url ->
-        AsyncImage(
-            model = url,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = GLASS_SCALE
-                        scaleY = GLASS_SCALE
-                    }.blur(GLASS_BLUR_DP.dp, BlurredEdgeTreatment.Rectangle),
-        )
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val hasLive =
+        animatedBackground && (animatedHolder != null || mirroredMotionFrame.value != null || directMotionUrl != null)
+    if (artworkUrl == null && !hasLive) return
+    if (artworkUrl != null) {
+        Crossfade(targetState = artworkUrl, animationSpec = tween(COLOR_FADE_MS), label = "glass") { url ->
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = GLASS_SCALE
+                            scaleY = GLASS_SCALE
+                        }.blur(GLASS_BLUR_DP.dp, BlurredEdgeTreatment.Rectangle),
+            )
+        }
+    }
+    if (animatedBackground) {
+        AnimatedGlassLayer(animatedHolder, mirroredMotionFrame.value, directMotionUrl, playing)
     }
     val wash = if (lightTheme) base else lerp(base, topTint, WASH_TINT)
     val (top, middle, bottom) = if (lightTheme) LIGHT_WASH else DARK_WASH
@@ -1046,6 +1058,49 @@ private fun GlassBackground(
             ),
         ),
     )
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun AnimatedGlassLayer(
+    animatedHolder: SyncedAnimatedDrawable?,
+    mirroredMotionFrame: android.graphics.Bitmap?,
+    directMotionUrl: String?,
+    playing: Boolean,
+) {
+    when {
+        animatedHolder != null && canPlayAnimatedArtwork -> {
+            SyncedAnimatedArtworkView(
+                holder = animatedHolder,
+                blurRadius = GLASS_BLUR_DP.dp,
+                scale = GLASS_SCALE,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        mirroredMotionFrame != null && !mirroredMotionFrame.isRecycled -> {
+            Image(
+                bitmap = mirroredMotionFrame.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = GLASS_SCALE
+                            scaleY = GLASS_SCALE
+                        }.blur(GLASS_BLUR_DP.dp, BlurredEdgeTreatment.Rectangle),
+            )
+        }
+        directMotionUrl != null -> {
+            OnlineAnimatedArtwork(
+                url = directMotionUrl,
+                playing = playing,
+                blurRadius = GLASS_BLUR_DP.dp,
+                scale = GLASS_SCALE,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
 }
 
 /** Readable colour for the quality line over the blurred cover and its wash (see [GlassBackground]). */

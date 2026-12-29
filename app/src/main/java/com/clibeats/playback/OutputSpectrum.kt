@@ -25,13 +25,18 @@ internal class OutputSpectrum(
 
     fun read(
         pcm: ByteBuffer,
+        floating: Boolean = false,
         publish: (FloatArray) -> Unit,
     ) {
-        val stride = channels * Short.SIZE_BYTES
+        val bytes = if (floating) Float.SIZE_BYTES else Short.SIZE_BYTES
+        val stride = channels * bytes
         var offset = pcm.position()
         while (offset + stride <= pcm.limit()) {
             var sum = 0.0
-            for (channel in 0 until channels) sum += pcm.getShort(offset + channel * Short.SIZE_BYTES)
+            for (channel in 0 until channels) {
+                val at = offset + channel * bytes
+                sum += if (floating) pcm.getFloat(at) * PCM_SCALE else pcm.getShort(at).toDouble()
+            }
             val sample = sum / (channels * 32768.0)
             for (i in coefficients.indices) {
                 val next = sample + coefficients[i] * last[i] - prior[i]

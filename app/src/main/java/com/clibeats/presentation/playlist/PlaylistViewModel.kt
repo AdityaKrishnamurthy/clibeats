@@ -12,6 +12,10 @@ import com.clibeats.domain.repository.HistoryRepository
 import com.clibeats.domain.repository.LibraryRepository
 import com.clibeats.domain.repository.PlaybackRepository
 import com.clibeats.domain.repository.PlaylistRepository
+import com.clibeats.presentation.component.Notices
+import com.clibeats.presentation.component.attempt
+import com.clibeats.presentation.component.download
+import com.clibeats.presentation.component.favorites
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +33,7 @@ import java.util.UUID
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@Suppress("LongParameterList")
 @HiltViewModel
 class PlaylistViewModel
     @Inject
@@ -39,6 +44,7 @@ class PlaylistViewModel
         private val historyRepository: HistoryRepository? = null,
         private val appPreferences: AppPreferences? = null,
         private val downloadManager: TrackDownloadManager? = null,
+        private val notices: Notices = Notices(),
     ) : ViewModel() {
         private val _selectedPlaylistId = MutableStateFlow<String?>(null)
 
@@ -174,7 +180,9 @@ class PlaylistViewModel
                         isOwned = true,
                         providerId = "local",
                     )
-                playlistRepository.upsertPlaylist(newPlaylist)
+                attempt { playlistRepository.upsertPlaylist(newPlaylist) }
+                    .onSuccess { notices.view("Playlist created", newPlaylist.id) }
+                    .onFailure { notices.error("Couldn't create playlist") }
             }
         }
 
@@ -183,7 +191,7 @@ class PlaylistViewModel
                 if (_selectedPlaylistId.value == playlistId) {
                     _selectedPlaylistId.value = null
                 }
-                playlistRepository.deletePlaylist(playlistId)
+                notices.confirm("Playlist deleted") { playlistRepository.deletePlaylist(playlistId) }
             }
         }
 
@@ -206,8 +214,29 @@ class PlaylistViewModel
             playlistId: String,
             songId: String,
         ) {
+            removeSongs(playlistId, setOf(songId))
+        }
+
+        fun removeSongs(
+            playlistId: String,
+            ids: Set<String>,
+        ) {
             viewModelScope.launch {
-                playlistRepository.removeSongFromPlaylist(playlistId, songId)
+                attempt {
+                    val name = requireNotNull(playlistRepository.getPlaylistById(playlistId)).name
+                    val original = playlistRepository.getSongsForPlaylistAsFlow(playlistId).first().map { it.id }
+                    val kept = original.filterNot { it in ids }
+                    if (kept == original) return@attempt
+                    playlistRepository.reorderPlaylistSongs(playlistId, kept)
+                    notices.undo("Removed from $name") {
+                        val current = playlistRepository.getSongsForPlaylistAsFlow(playlistId).first().map { it.id }
+                        if (current == kept) {
+                            playlistRepository.reorderPlaylistSongs(playlistId, original)
+                        } else {
+                            notices.show("Playlist changed · can't undo")
+                        }
+                    }
+                }.onFailure { notices.error("Couldn't remove songs") }
             }
         }
 
@@ -230,16 +259,23 @@ class PlaylistViewModel
         }
 
         fun clearMostPlayed() {
-            viewModelScope.launch { appPreferences?.clearMostPlayed(System.currentTimeMillis()) }
+            viewModelScope.launch {
+                notices.confirm("Most Played cleared") {
+                    appPreferences?.clearMostPlayed(System.currentTimeMillis())
+                }
+            }
         }
 
         fun clearFavorites() {
-            viewModelScope.launch { libraryRepository?.clearFavorites() }
+            viewModelScope.launch { notices.confirm("Favorites cleared") { libraryRepository?.clearFavorites() } }
         }
 
         /** Removes [track] from ♥ Favorites (it is currently liked, so toggling unlikes it). */
-        fun removeFromFavorites(track: Track) {
-            viewModelScope.launch { libraryRepository?.toggleLike(track) }
+        fun removeFromFavorites(track: Track) = removeFavorites(listOf(track))
+
+        fun removeFavorites(tracks: List<Track>) {
+            val library = libraryRepository ?: return
+            viewModelScope.launch { notices.favorites(library, tracks, remove = true) }
         }
 
         /** Copies a read-only local file playlist into a new editable app playlist and opens it. */
@@ -250,6 +286,7 @@ class PlaylistViewModel
             viewModelScope.launch {
                 val id = playlistRepository.createAppPlaylist(source.name, tracks.map { it.id })
                 _selectedPlaylistId.value = id
+                notices.show("Saved to your playlists")
             }
         }
 
@@ -295,7 +332,7 @@ class PlaylistViewModel
         fun downloadPlaylist(playlist: Playlist) {
             viewModelScope.launch {
                 val tracks = playlistRepository.getSongsForPlaylistAsFlow(playlist.id).first()
-                downloadManager?.downloadAll(tracks)
+                downloadManager?.let { notices.download(it, tracks) }
             }
         }
 
@@ -306,7 +343,11 @@ class PlaylistViewModel
         ) {
             val trimmed = name.trim()
             if (trimmed.isEmpty() || trimmed == playlist.name) return
-            viewModelScope.launch { playlistRepository.upsertPlaylist(playlist.copy(name = trimmed)) }
+            viewModelScope.launch {
+                notices.confirm(
+                    "Playlist renamed",
+                ) { playlistRepository.upsertPlaylist(playlist.copy(name = trimmed)) }
+            }
         }
 
         /**
@@ -318,7 +359,9 @@ class PlaylistViewModel
             artworkUrl: String?,
         ) {
             viewModelScope.launch {
-                playlistRepository.updatePlaylistArtwork(playlistId, artworkUrl)
+                notices.confirm("Playlist cover updated") {
+                    playlistRepository.updatePlaylistArtwork(playlistId, artworkUrl)
+                }
             }
         }
 
@@ -328,7 +371,9 @@ class PlaylistViewModel
             imageUri: String,
         ) {
             viewModelScope.launch {
-                playlistRepository.setPlaylistCoverImage(playlistId, imageUri)
+                notices.confirm("Playlist cover updated") {
+                    playlistRepository.setPlaylistCoverImage(playlistId, imageUri)
+                }
             }
         }
 
@@ -338,13 +383,13 @@ class PlaylistViewModel
 
         fun removeFromDownloaded(track: Track) {
             viewModelScope.launch {
-                downloadManager?.deleteDownload(track.id)
+                notices.confirm("Removed download") { downloadManager?.deleteDownload(track.id) }
             }
         }
 
         fun clearAllDownloaded() {
             viewModelScope.launch {
-                downloadManager?.deleteAllDownloads()
+                notices.confirm("Downloads cleared") { downloadManager?.deleteAllDownloads() }
             }
         }
 

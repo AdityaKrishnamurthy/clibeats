@@ -30,8 +30,9 @@ class NetworkMonitor internal constructor(
     private val connectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
-    private val _isOnline = MutableStateFlow(checkInitialOnline())
-    val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
+    private val state = ValidatedConnection(initialNetwork())
+    val isOnline = state.online
+    val connections = state.generation
 
     init {
         // Follow the default network: "online" means the system has verified that the internet
@@ -42,19 +43,46 @@ class NetworkMonitor internal constructor(
                     network: Network,
                     capabilities: NetworkCapabilities,
                 ) {
-                    _isOnline.value = capabilityCheck(capabilities)
+                    state.changed(network, capabilityCheck(capabilities))
                 }
 
                 override fun onLost(network: Network) {
-                    _isOnline.value = false
+                    state.lost(network)
                 }
             },
         )
     }
 
-    private fun checkInitialOnline(): Boolean {
+    private fun initialNetwork(): Network? {
         val activeNetwork = connectivityManager.activeNetwork
         val capabilities = activeNetwork?.let { connectivityManager.getNetworkCapabilities(it) }
-        return capabilities?.let(capabilityCheck) == true
+        return activeNetwork.takeIf { capabilities?.let(capabilityCheck) == true }
+    }
+}
+
+/** One generation per validated default network, including an online-to-online handoff. */
+internal class ValidatedConnection<T : Any>(initial: T?) {
+    private var validated = initial
+    private val available = MutableStateFlow(initial != null)
+    private val count = MutableStateFlow(0L)
+    val online: StateFlow<Boolean> = available.asStateFlow()
+    val generation: StateFlow<Long> = count.asStateFlow()
+
+    fun changed(
+        network: T,
+        usable: Boolean,
+    ) {
+        if (!usable) {
+            validated = null
+            available.value = false
+        } else if (network != validated) {
+            validated = network
+            available.value = true
+            count.value += 1
+        }
+    }
+
+    fun lost(network: T) {
+        if (network == validated) changed(network, false)
     }
 }

@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.clibeats.domain.model.SwipeAction
 import com.clibeats.domain.model.Track
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -62,14 +63,17 @@ class AppPreferences
             val LYRICS_TRANSLATE = booleanPreferencesKey("lyrics_translate")
             val LIBRARY_ARTIST_SORT = stringPreferencesKey("library_artist_sort")
             val LIBRARY_ALBUM_SORT = stringPreferencesKey("library_album_sort")
+            val SECONDARY_RIGHT = stringPreferencesKey("song_secondary_right")
+            val SECONDARY_LEFT = stringPreferencesKey("song_secondary_left")
             val GESTURE_SONG_RIGHT = stringPreferencesKey("gesture_song_right_action")
             val GESTURE_SONG_LEFT = stringPreferencesKey("gesture_song_left_action")
             val GESTURE_TABS = booleanPreferencesKey("gesture_tab_swipe")
             val GESTURE_QUEUE_RIGHT = stringPreferencesKey("gesture_queue_right_action")
             val GESTURE_NP_DOWN = booleanPreferencesKey("gesture_now_playing_down")
             val GESTURE_NP_UP = booleanPreferencesKey("gesture_now_playing_up")
+            val DRAG_SONGS = booleanPreferencesKey("drag_songs")
             val GESTURE_PLAYER_SWIPE = booleanPreferencesKey("gesture_player_swipe")
-            val GESTURE_PLAYER_SWIPE_REVERSE = booleanPreferencesKey("gesture_player_swipe_reverse")
+            val GESTURE_MINI_SWIPE = booleanPreferencesKey("gesture_mini_swipe")
             val LYRICS_PRONOUNCE = booleanPreferencesKey("lyrics_pronounce")
             val LYRICS_FONT = stringPreferencesKey("lyrics_font")
             val LYRICS_FONT_SCALE = floatPreferencesKey("lyrics_font_scale")
@@ -104,13 +108,16 @@ class AppPreferences
             val UPDATE_DOWNLOAD_VERSION = stringPreferencesKey("update_download_version")
             val UPDATE_DOWNLOAD_SHA256 = stringPreferencesKey("update_download_sha256")
             val MIRROR_BACKUPS_TO_DOWNLOADS = booleanPreferencesKey("mirror_backups_to_downloads")
+            val LOCK_MOTION = booleanPreferencesKey("lock_motion")
             val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
             val EQ_PRESET = stringPreferencesKey("eq_preset")
             val EQ_GAINS_DB = stringPreferencesKey("eq_gains_db")
             val EQ_PREAMP_DB = floatPreferencesKey("eq_preamp_db")
             val WIDGET_STYLE = stringPreferencesKey("widget_style")
             val WIDGET_OPACITY_PERCENT = intPreferencesKey("widget_opacity_percent")
+            val IMPORTANT_FEEDBACK = booleanPreferencesKey("important_feedback")
             val ANIMATED_COVERS = booleanPreferencesKey("animated_covers")
+            val ANIMATED_BACKGROUND = booleanPreferencesKey("animated_background")
         }
 
         /**
@@ -510,10 +517,29 @@ class AppPreferences
             dataStore.edit { it[Keys.BATTERY_SAVER] = on }
         }
 
+        val importantFeedback = dataStore.data.map { it[Keys.IMPORTANT_FEEDBACK] ?: false }
+
+        suspend fun setImportantFeedback(on: Boolean) {
+            dataStore.edit { it[Keys.IMPORTANT_FEEDBACK] = on }
+        }
+
         val animatedCovers: Flow<Boolean> = dataStore.data.map { it[Keys.ANIMATED_COVERS] ?: true }
 
         suspend fun setAnimatedCovers(on: Boolean) {
             dataStore.edit { it[Keys.ANIMATED_COVERS] = on }
+        }
+
+        /** Sync and blur Now Playing's background with animated album art when available. */
+        val animatedBackground: Flow<Boolean> = dataStore.data.map { it[Keys.ANIMATED_BACKGROUND] ?: true }
+
+        suspend fun setAnimatedBackground(on: Boolean) {
+            dataStore.edit { it[Keys.ANIMATED_BACKGROUND] = on }
+        }
+
+        val lockMotion: Flow<Boolean> = dataStore.data.map { it[Keys.LOCK_MOTION] ?: true }
+
+        suspend fun setLockMotion(on: Boolean) {
+            dataStore.edit { it[Keys.LOCK_MOTION] = on }
         }
 
         /** Settings → Equalizer: on/off, preset, per-band gains and pre-amp, restored with backups. */
@@ -602,27 +628,33 @@ class AppPreferences
         val gestures: Flow<com.clibeats.domain.model.GestureSettings> =
             dataStore.data.map {
                 com.clibeats.domain.model.GestureSettings(
+                    secondaryRight = swipeAction(it[Keys.SECONDARY_RIGHT], SwipeAction.PLAY_NEXT),
+                    secondaryLeft = swipeAction(it[Keys.SECONDARY_LEFT], SwipeAction.ADD_TO_PLAYLIST),
                     songSwipeRight = swipeAction(it[Keys.GESTURE_SONG_RIGHT], SwipeActionDefault.RIGHT),
                     songSwipeLeft = swipeAction(it[Keys.GESTURE_SONG_LEFT], SwipeActionDefault.LEFT),
                     queueSwipeRight = swipeAction(it[Keys.GESTURE_QUEUE_RIGHT], SwipeActionDefault.QUEUE),
                     tabSwipe = it[Keys.GESTURE_TABS] ?: true,
                     nowPlayingSwipeDown = it[Keys.GESTURE_NP_DOWN] ?: true,
                     nowPlayingSwipeUp = it[Keys.GESTURE_NP_UP] ?: true,
-                    playerSwipeToSkip = it[Keys.GESTURE_PLAYER_SWIPE] ?: true,
-                    reversePlayerSwipe = it[Keys.GESTURE_PLAYER_SWIPE_REVERSE] ?: false,
+                    dragSongs = it[Keys.DRAG_SONGS] ?: false,
+                    artworkSwipe = it[Keys.GESTURE_PLAYER_SWIPE] ?: true,
+                    miniPlayerSwipe = it[Keys.GESTURE_MINI_SWIPE] ?: it[Keys.GESTURE_PLAYER_SWIPE] ?: true,
                 )
             }
 
         suspend fun setGestures(gestures: com.clibeats.domain.model.GestureSettings) {
             dataStore.edit {
+                it[Keys.SECONDARY_RIGHT] = gestures.secondaryRight.name
+                it[Keys.SECONDARY_LEFT] = gestures.secondaryLeft.name
                 it[Keys.GESTURE_SONG_RIGHT] = gestures.songSwipeRight.name
                 it[Keys.GESTURE_SONG_LEFT] = gestures.songSwipeLeft.name
                 it[Keys.GESTURE_QUEUE_RIGHT] = gestures.queueSwipeRight.name
                 it[Keys.GESTURE_TABS] = gestures.tabSwipe
                 it[Keys.GESTURE_NP_DOWN] = gestures.nowPlayingSwipeDown
                 it[Keys.GESTURE_NP_UP] = gestures.nowPlayingSwipeUp
-                it[Keys.GESTURE_PLAYER_SWIPE] = gestures.playerSwipeToSkip
-                it[Keys.GESTURE_PLAYER_SWIPE_REVERSE] = gestures.reversePlayerSwipe
+                it[Keys.DRAG_SONGS] = gestures.dragSongs
+                it[Keys.GESTURE_PLAYER_SWIPE] = gestures.artworkSwipe
+                it[Keys.GESTURE_MINI_SWIPE] = gestures.miniPlayerSwipe
             }
         }
 

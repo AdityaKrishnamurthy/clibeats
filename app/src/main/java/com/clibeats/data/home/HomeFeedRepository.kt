@@ -178,7 +178,7 @@ class HomeFeedRepository
                     }
                 }
                 val tracks = found.filterNotNull()
-                if (tracks.isNotEmpty()) matchedCharts[id] = tracks
+                if (tracks.isNotEmpty() && tracks.size == total) matchedCharts[id] = tracks
                 send(ChartProgress(tracks, total, total, done = true))
             }.flowOn(Dispatchers.IO)
 

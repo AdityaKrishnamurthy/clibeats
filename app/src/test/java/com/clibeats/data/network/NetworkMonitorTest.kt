@@ -25,6 +25,21 @@ class NetworkMonitorTest {
     }
 
     @Test
+    fun `validated mobile to wifi switch triggers once without an offline interval`() {
+        val state = ValidatedConnection("mobile")
+        state.changed("mobile", true)
+        state.changed("wifi", true)
+        state.changed("wifi", true)
+        state.lost("mobile")
+
+        assertThat(state.online.value).isTrue()
+        assertThat(state.generation.value).isEqualTo(1L)
+        state.changed("wifi", false)
+        state.changed("wifi", true)
+        assertThat(state.generation.value).isEqualTo(2L)
+    }
+
+    @Test
     fun `initial state reflects validated active network`() {
         val network = stubInstance(Network::class.java)
         val caps = stubInstance(NetworkCapabilities::class.java)

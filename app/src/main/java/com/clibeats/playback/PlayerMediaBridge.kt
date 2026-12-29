@@ -25,14 +25,18 @@ internal object PlayerMediaBridge {
         track: Track,
         downloadedPath: String?,
         directStreamUrl: String? = null,
+        recovery: Boolean = false,
     ): MediaItem {
-        val direct = directStreamUrl ?: track.streamUrl?.takeIf { it.isNotBlank() && !it.contains("expire") }
+        val direct = track.streamUrl?.takeIf { it.isNotBlank() && !it.contains("expire") }
         val downloaded = downloadedPath?.takeIf { track.providerId != LOCAL_PROVIDER_ID }
         val uri =
-            directStreamUrl?.let { Uri.parse(it) }
-                ?: downloaded?.let { Uri.fromFile(File(it)) }
-                ?: direct?.let { Uri.parse(it) }
-                ?: TrackUriResolver.placeholderUri(track)
+            when {
+                recovery -> TrackUriResolver.placeholderUri(track, recovery = true)
+                directStreamUrl != null -> Uri.parse(directStreamUrl)
+                downloaded != null -> Uri.fromFile(File(downloaded))
+                direct != null -> Uri.parse(direct)
+                else -> TrackUriResolver.placeholderUri(track)
+            }
 
         return MediaItem.Builder()
             .setMediaId(track.id)
@@ -94,7 +98,7 @@ internal object PlayerMediaBridge {
             codec = format?.sampleMimeType?.let(TrackFormatResolver::codecLabel),
             bitrateKbps = bitrateKbps,
             sampleRateHz = format?.sampleRate?.takeIf { it > 0 },
-            bitDepth = format?.pcmEncoding?.let(TrackFormatResolver::bitDepthOf),
+            bitDepth = format?.let(TrackFormatResolver::sourceDepth),
             durationMs = durationMs,
             fromDownload =
                 currentTrack?.providerId != LOCAL_PROVIDER_ID && isFileItem(player.currentMediaItem),
@@ -103,12 +107,33 @@ internal object PlayerMediaBridge {
         )
     }
 
+    // Read the latest intent after any asynchronous lookup, including a pause or seek during recovery.
+    fun retryAtCurrentPosition(
+        player: ExoPlayer,
+        index: Int,
+        item: MediaItem,
+    ) {
+        val position = player.currentPosition.coerceAtLeast(0L)
+        val playWhenReady = player.playWhenReady
+        player.replaceMediaItem(index, item)
+        player.seekTo(index, position)
+        player.prepare()
+        player.playWhenReady = playWhenReady
+    }
+
+    fun isConnectionError(error: PlaybackException): Boolean =
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+
     fun isRetryableError(error: PlaybackException): Boolean =
         error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
-            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+            isConnectionError(error) ||
             error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
             error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION ||
             error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+            error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
             error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
 }

@@ -13,6 +13,7 @@ package com.clibeats.data.lyrics.online
 
 import com.clibeats.data.local.dao.LyricsCacheDao
 import com.clibeats.data.local.entity.LyricsCacheEntity
+import com.clibeats.data.network.awaitText
 import com.clibeats.data.provider.api.InnerTubeApi
 import com.clibeats.data.provider.dto.BrowseRequest
 import com.clibeats.data.provider.dto.InnerTubeContext
@@ -144,7 +145,7 @@ class OnlineLyricsRepository
             val fallback = cached(track) ?: olderSaved(track.id)
             val searchedRank = (searched as? OnlineLyricsResult.Found)?.lyrics?.let(::rank) ?: 0
             val result =
-                if (fallback != null && searchedRank <= rank(fallback)) {
+                if (fallback != null && (fallback.pickedByUser || searchedRank <= rank(fallback))) {
                     OnlineLyricsResult.Found(fallback)
                 } else {
                     searched
@@ -417,76 +418,60 @@ class OnlineLyricsRepository
 
         // ── searching ──
 
+        private fun sourceTimeout(preference: Int): Long =
+            if (preference == PLAIN_PREFERENCE) PLAIN_SOURCE_TIMEOUT_MS else SOURCE_TIMEOUT_MS
+
         private class SourceAnswer(
             val lyrics: Lyrics?,
             /** False when the source couldn't be reached (network error, timeout), not just "no lyrics". */
             val answered: Boolean,
             val preference: Int,
-            val isPrimary: Boolean,
         )
 
         /**
          * Asks every source at once and keeps the best answer. Stops early once Apple syllable lyrics arrive
-         * (nothing ranks above them), or once all fast primary sources have answered with synced lyrics so dead
-         * or slow fallback hosts (BetterLyrics / lyrics.ovh) never stall lyrics for 9 seconds.
+         * (nothing ranks above them); otherwise waits for all, each capped at [SOURCE_TIMEOUT_MS].
          */
-        @Suppress("CyclomaticComplexMethod")
         internal suspend fun search(query: LyricsQuery): OnlineLyricsResult =
             coroutineScope {
                 val answers = Channel<SourceAnswer>(Channel.UNLIMITED)
-                val primaryMirror = LYRICS_PLUS_SERVERS.first()
-                val secondaryMirrors = LYRICS_PLUS_SERVERS.drop(1)
-                val sources: List<Triple<Int, Long, Pair<Boolean, suspend () -> Lyrics?>>> =
-                    listOf(Triple(0, SOURCE_TIMEOUT_MS, true to suspend { lyricsPlus(query, primaryMirror) })) +
-                        secondaryMirrors.map { server ->
-                            Triple(0, SECONDARY_SOURCE_TIMEOUT_MS, false to suspend { lyricsPlus(query, server) })
-                        } +
+                val sources: List<Pair<Int, suspend () -> Lyrics?>> =
+                    LYRICS_PLUS_SERVERS.map { server -> 0 to suspend { lyricsPlus(query, server) } } +
                         listOf(
-                            Triple(1, SECONDARY_SOURCE_TIMEOUT_MS, false to suspend { betterLyrics(query) }),
-                            Triple(2, SOURCE_TIMEOUT_MS, true to suspend { lrclib(query) }),
-                            Triple(YOUTUBE_PREFERENCE, SOURCE_TIMEOUT_MS, true to suspend { youTubeMusic(query) }),
-                            Triple(4, SECONDARY_SOURCE_TIMEOUT_MS, false to suspend { lyricsOvh(query) }),
+                            1 to { betterLyrics(query) },
+                            2 to { lrclib(query) },
+                            YOUTUBE_PREFERENCE to { youTubeMusic(query) },
+                            PLAIN_PREFERENCE to { lyricsOvh(query) },
                         )
-                val totalPrimary = sources.count { it.third.first }
                 val jobs =
-                    sources.map { (preference, timeoutMs, meta) ->
-                        val (isPrimary, fetch) = meta
+                    sources.map { (preference, fetch) ->
                         async {
                             val answer =
                                 try {
-                                    val lyrics = withTimeout(timeoutMs) { fetch() }
-                                    SourceAnswer(lyrics, answered = true, preference, isPrimary)
+                                    val lyrics = withTimeout(sourceTimeout(preference)) { fetch() }
+                                    SourceAnswer(lyrics, answered = true, preference)
                                 } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
                                     // Too slow to answer: not a "no".
-                                    SourceAnswer(null, answered = false, preference, isPrimary)
+                                    SourceAnswer(null, answered = false, preference)
                                 } catch (e: kotlinx.coroutines.CancellationException) {
                                     throw e
                                 } catch (_: Exception) {
-                                    SourceAnswer(null, answered = false, preference, isPrimary)
+                                    SourceAnswer(null, answered = false, preference)
                                 }
                             answers.send(answer)
                         }
                     }
                 var best: SourceAnswer? = null
                 var anyAnswered = false
-                var primaryDone = 0
                 val found = mutableListOf<SourceAnswer>()
                 repeat(sources.size) {
                     val answer = answers.receive()
                     anyAnswered = anyAnswered || answer.answered
-                    if (answer.isPrimary) primaryDone++
                     if (answer.lyrics != null) found += answer
                     if (answer.lyrics != null && (best == null || better(answer, best!!))) best = answer
                     if (best?.lyrics?.let(::rank) == RANK_APPLE_SYLLABLE) {
                         jobs.forEach { it.cancel() }
                         return@coroutineScope OnlineLyricsResult.Found(best!!.lyrics!!)
-                    }
-                    // All primary sources finished and we already have synced lyrics: don't stall on slow/dead
-                    // secondary hosts (lyrics.ovh only returns plain text, dead mirrors/BetterLyrics time out).
-                    if (primaryDone >= totalPrimary && (best?.lyrics?.let(::rank) ?: 0) >= 2) {
-                        jobs.forEach { it.cancel() }
-                        val chosen = choose(found, best)
-                        if (chosen != null) return@coroutineScope OnlineLyricsResult.Found(chosen)
                     }
                 }
                 val chosen = choose(found, best)
@@ -628,15 +613,14 @@ class OnlineLyricsRepository
         private suspend fun get(url: String): String? =
             withContext(Dispatchers.IO) {
                 val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
-                http.newCall(request).execute().use { response ->
-                    if (response.isSuccessful) response.body?.string() else null
-                }
+                http.newCall(request).awaitText()
             }
 
         private companion object {
             const val SOURCE_TIMEOUT_MS = 9_000L
-            const val SECONDARY_SOURCE_TIMEOUT_MS = 3_000L
+            const val PLAIN_SOURCE_TIMEOUT_MS = 3_000L
             const val YOUTUBE_PREFERENCE = 3
+            const val PLAIN_PREFERENCE = 4
             const val MEMORY_SIZE = 64
             const val SOURCE_MEMORY_SIZE = 16
             const val MAX_SAVED = 5_000

@@ -53,7 +53,7 @@ import com.clibeats.presentation.theme.LocalAccentColor
 import com.clibeats.presentation.theme.ThemePalette
 import kotlin.math.roundToInt
 
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LongMethod")
 @Composable
 internal fun ThemeSettingsBlock(
     uiState: SettingsUiState,
@@ -65,6 +65,11 @@ internal fun ThemeSettingsBlock(
     onWidgetStyleChange: (WidgetStyle) -> Unit,
     onWidgetOpacityChange: (Int) -> Unit,
     onAnimatedCoversChange: (Boolean) -> Unit,
+    onAnimatedBackgroundChange: (Boolean) -> Unit = {},
+    lockMotion: Boolean = true,
+    onLockMotionChange: (Boolean) -> Unit = {},
+    importantFeedback: Boolean = false,
+    onImportantFeedbackChange: (Boolean) -> Unit = {},
 ) {
     val systemDark = isSystemInDarkTheme()
     val shownDark = uiState.themeMode.resolve(systemDark) != CliBeatsThemeMode.LIGHT
@@ -95,7 +100,15 @@ internal fun ThemeSettingsBlock(
                 }
             }
         }
-        AnimatedCoverSettings(uiState.animatedCovers, onAnimatedCoversChange)
+        AnimatedCoverSettings(
+            enabled = uiState.animatedCovers,
+            onChange = onAnimatedCoversChange,
+            animatedBackground = uiState.animatedBackground,
+            onAnimatedBackgroundChange = onAnimatedBackgroundChange,
+            lockMotion = lockMotion,
+            onLockMotionChange = onLockMotionChange,
+        )
+        FeedbackSettings(importantFeedback, onImportantFeedbackChange)
         SettingsPanel(label = "Widgets") {
             WidgetAppearanceSettings(
                 selected = uiState.widgetStyle,

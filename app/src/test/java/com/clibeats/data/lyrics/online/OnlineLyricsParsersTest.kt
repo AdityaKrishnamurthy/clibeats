@@ -21,6 +21,17 @@ import org.junit.Test
 /** Shapes copied from real answers (LyricsPlus "Backlight", BetterLyrics / LRCLIB "Shape of You"). */
 class OnlineLyricsParsersTest {
     @Test
+    fun `distinct timed spans work without an Apple timing marker`() {
+        val ttml =
+            """<tt><body><p begin="1.0" end="3.0"><span begin="1.0" end="2.0">One</span> """ +
+                """<span begin="2.0" end="3.0">two</span></p></body></tt>"""
+        val timed = parseTtml(ttml, "Test") as Lyrics.Synced
+        assertThat(timed.hasWordTiming).isTrue()
+        val sameStart = ttml.replace("begin=\"2.0\"", "begin=\"1.0\"")
+        assertThat((parseTtml(sameStart, "Test") as Lyrics.Synced).hasWordTiming).isFalse()
+    }
+
+    @Test
     fun `LyricsPlus Apple syllables with translation and pronunciation`() {
         val body =
             """

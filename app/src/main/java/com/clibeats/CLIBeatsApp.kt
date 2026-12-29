@@ -25,6 +25,8 @@ class CLIBeatsApp :
 
     @Inject lateinit var widgetUpdateCoordinator: WidgetUpdateCoordinator
 
+    @Inject lateinit var lockWallpaperController: com.clibeats.playback.lockscreen.LockWallpaperController
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
@@ -32,6 +34,7 @@ class CLIBeatsApp :
         // Before any YouTube request: charts and results follow the country the phone is in.
         com.clibeats.data.provider.dto.UserLocale.detectFrom(this)
         widgetUpdateCoordinator.startIfWidgetsPlaced()
+        lockWallpaperController.start()
         // Daily, silent safety net so an uninstall/reinstall doesn't lose the library.
         appScope.launch { runCatching { snapshotManager.snapshotIfDue() } }
     }

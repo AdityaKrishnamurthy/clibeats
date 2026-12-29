@@ -86,6 +86,15 @@ class TrackFormatResolver(
                 else -> mime.substringAfter('/').uppercase()
             }
 
+        fun sourceDepth(format: Format): Int? {
+            val header = format.initializationData.firstOrNull()
+            return if (format.sampleMimeType == MimeTypes.AUDIO_FLAC && header != null) {
+                flacDepth(header) ?: bitDepthOf(format.pcmEncoding)
+            } else {
+                bitDepthOf(format.pcmEncoding)
+            }
+        }
+
         fun bitDepthOf(pcmEncoding: Int): Int? =
             when (pcmEncoding) {
                 C.ENCODING_PCM_16BIT -> BIT_DEPTH_16

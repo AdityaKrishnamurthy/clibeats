@@ -1,5 +1,5 @@
 // ForbiddenImport: playback engine implementation imports are legitimate
-@file:Suppress("ForbiddenImport", "TooManyFunctions", "ReturnCount")
+@file:Suppress("ForbiddenImport", "TooManyFunctions", "ReturnCount", "LargeClass")
 
 package com.clibeats.playback
 
@@ -19,6 +19,7 @@ import com.clibeats.data.local.dao.DownloadedTrackDao
 import com.clibeats.domain.model.PlaybackState
 import com.clibeats.domain.model.RepeatMode
 import com.clibeats.domain.model.Track
+import com.clibeats.playback.lockscreen.LockPlaybackSnapshot
 import com.clibeats.playback.service.PlaybackService
 import com.clibeats.util.DiagnosticLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -48,6 +49,8 @@ class PlayerAdapter
         @ApplicationContext private val context: Context,
         /** Offline downloads: queued songs that are downloaded play from the file, not the network. */
         private val downloadedTrackDao: dagger.Lazy<DownloadedTrackDao>? = null,
+        private val precision: PrecisionController? = null,
+        private val pcmEqualizer: PcmEqualizer? = null,
     ) {
         private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
         private val queueController = QueueController()
@@ -78,11 +81,42 @@ class PlayerAdapter
             )
         val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
 
+        private val _lockPlaybackSnapshot = MutableStateFlow(LockPlaybackSnapshot())
+        val lockPlaybackSnapshot: StateFlow<LockPlaybackSnapshot> = _lockPlaybackSnapshot.asStateFlow()
+
+        private val _deliberatePlayEvents = MutableSharedFlow<Unit>(extraBufferCapacity = MESSAGE_BUFFER)
+        val deliberatePlayEvents: SharedFlow<Unit> = _deliberatePlayEvents
+
         private val _volume = MutableStateFlow(player.volume)
         val volume: StateFlow<Float> = _volume.asStateFlow()
 
+        private val _volumeBoost = MutableStateFlow(0f)
+
+        /** Extra post-100% boost in 0..1 (maps linearly to 0..+[PcmEqualizer.MAX_VOLUME_BOOST_DB] dB). */
+        val volumeBoost: StateFlow<Float> = _volumeBoost.asStateFlow()
+
         fun setVolume(value: Float) {
-            player.volume = value.coerceIn(0f, 1f)
+            val clamped = value.coerceIn(0f, 1f)
+            if (clamped < 1f && _volumeBoost.value > 0f) {
+                _volumeBoost.value = 0f
+                pcmEqualizer?.setVolumeBoostDb(0f)
+            }
+            player.volume = clamped
+        }
+
+        fun setVolumeBoost(boost: Float) {
+            val clamped = boost.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
+            if (clamped > 0f && player.volume < 1f) {
+                player.volume = 1f
+            }
+            _volumeBoost.value = clamped
+            pcmEqualizer?.setVolumeBoostDb(clamped * PcmEqualizer.MAX_VOLUME_BOOST_DB)
+        }
+
+        fun resetVolumeBoost() {
+            _volumeBoost.value = 0f
+            pcmEqualizer?.setVolumeBoostDb(0f)
+            player.volume = 1f
         }
 
         val queueFlow: StateFlow<List<Track>> = queueController.queueFlow
@@ -99,9 +133,10 @@ class PlayerAdapter
         val pauseAtEndOfTrack: StateFlow<Boolean> = sleepTimer.pauseAtEndOfTrack
         val sleepTimerCountdown: StateFlow<Int?> = sleepTimer.sleepTimerCountdown
 
-        private var consecutiveFailures = 0
         private var retriedMediaId: String? = null
         private var retryAttemptCount = 0
+        private var failedMediaId: String? = null
+        private val recovery = StreamRecovery(player, scope, streamResolver, queueController)
         private var tickerJob: Job? = null
 
         /** Song id -> downloaded file path, kept in step with the downloads table. */
@@ -137,8 +172,9 @@ class PlayerAdapter
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_READY) {
+                            recovery.cancel()
+                            failedMediaId = null
                             DiagnosticLogger.logMediaReady("player")
-                            consecutiveFailures = 0
                         }
                         if (playbackState == Player.STATE_ENDED) sleepTimer.setPauseAtEndOfTrack(false)
                         updateState()
@@ -148,16 +184,25 @@ class PlayerAdapter
                         playWhenReady: Boolean,
                         reason: Int,
                     ) {
+                        if (!playWhenReady) recovery.cancel()
                         updateState()
                         if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
                             sleepTimer.setPauseAtEndOfTrack(false)
                         }
                     }
 
+                    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+                        updateState()
+                    }
+
                     override fun onPlayerError(error: PlaybackException) {
-                        DiagnosticLogger.logError("player", "MEDIA_ERROR", error.message ?: "ExoPlayer error")
+                        recovery.record(error, retryAttemptCount)
+                        if (precision?.fallback(error) == true) {
+                            player.prepare()
+                            return
+                        }
                         if (retryAfterStreamError(error)) return
-                        skipAfterError()
+                        reportPlaybackFailure()
                         updateState()
                     }
 
@@ -167,9 +212,12 @@ class PlayerAdapter
                         mediaItem: MediaItem?,
                         reason: Int,
                     ) {
-                        if (mediaItem?.mediaId != retriedMediaId) {
+                        val sameRecoveryItem = mediaItem?.mediaId != null && mediaItem.mediaId == retriedMediaId
+                        if (!sameRecoveryItem) {
+                            recovery.cancel()
                             retriedMediaId = null
                             retryAttemptCount = 0
+                            failedMediaId = null
                         }
                         updateWakeMode()
                         updateState()
@@ -288,13 +336,21 @@ class PlayerAdapter
                 }
             }
 
-        fun playTrack(track: Track) = queueExecutor.playTrack(track)
+        fun playTrack(track: Track) {
+            _deliberatePlayEvents.tryEmit(Unit)
+            streamResolver.cancelPrebuffer(track.id)
+            queueExecutor.playTrack(track)
+        }
 
         fun setQueue(
             tracks: List<Track>,
             startIndex: Int = 0,
             source: String? = null,
-        ) = queueExecutor.setQueue(tracks, startIndex, source)
+        ) {
+            _deliberatePlayEvents.tryEmit(Unit)
+            tracks.getOrNull(startIndex)?.let { streamResolver.cancelPrebuffer(it.id) }
+            queueExecutor.setQueue(tracks, startIndex, source)
+        }
 
         fun addToQueue(track: Track) = queueExecutor.addToQueue(track)
 
@@ -333,43 +389,61 @@ class PlayerAdapter
         }
 
         fun play() {
+            _deliberatePlayEvents.tryEmit(Unit)
+            recovery.cancel()
             if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
             if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
+                val track = queueController.getOrNull(player.currentMediaItemIndex)
+                if (track != null && failedMediaId == track.id && track.providerId != "local") {
+                    failedMediaId = null
+                    streamResolver.invalidate(track.providerId, track.id)
+                    recovery.rememberTimeout(track)
+                }
                 player.prepare()
             }
             if (player.mediaItemCount > 0) startPlaybackService()
             player.play()
         }
 
-        fun pause() = player.pause()
+        fun pause() {
+            recovery.cancel()
+            player.pause()
+        }
 
         fun seekTo(positionMs: Long) = player.seekTo(positionMs)
 
-        fun skipToIndex(index: Int) = queueExecutor.skipToIndex(index)
+        fun skipToIndex(index: Int) {
+            _deliberatePlayEvents.tryEmit(Unit)
+            queueExecutor.skipToIndex(index)
+        }
 
         fun skipToNext() {
-            if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+            _deliberatePlayEvents.tryEmit(Unit)
+            queueExecutor.skipToNext()
         }
 
         fun nextTrack(): Track? = queueController.getOrNull(player.nextMediaItemIndex)
 
         fun previousTrack(): Track? = queueController.getOrNull(player.previousMediaItemIndex)
 
-        fun playForward(track: Track) = queueExecutor.playForward(track)
+        fun playForward(track: Track) {
+            _deliberatePlayEvents.tryEmit(Unit)
+            queueExecutor.playForward(track)
+        }
 
         fun skipToPrevious() {
-            if (player.hasPreviousMediaItem()) {
-                player.seekToPreviousMediaItem()
-            } else if (player.mediaItemCount > 0) {
-                player.seekTo(0L)
-            }
+            _deliberatePlayEvents.tryEmit(Unit)
+            queueExecutor.skipToPrevious()
         }
 
         fun currentPositionMs(): Long = player.currentPosition.coerceAtLeast(0L)
 
         fun currentIndex(): Int = if (queueController.isEmpty()) -1 else player.currentMediaItemIndex
 
-        fun playBeforeCurrent(track: Track) = queueExecutor.playBeforeCurrent(track)
+        fun playBeforeCurrent(track: Track) {
+            _deliberatePlayEvents.tryEmit(Unit)
+            queueExecutor.playBeforeCurrent(track)
+        }
 
         fun setRepeatMode(mode: RepeatMode) {
             player.repeatMode =
@@ -416,14 +490,30 @@ class PlayerAdapter
         }
 
         private fun updateState() {
-            _playbackState.value = PlayerMediaBridge.buildPlaybackState(player, queueController, formatResolver)
+            val state = PlayerMediaBridge.buildPlaybackState(player, queueController, formatResolver)
+            _playbackState.value = state
+            val playerState = player.playbackState
+            val suppression = player.playbackSuppressionReason
+            _lockPlaybackSnapshot.value =
+                LockPlaybackSnapshot(
+                    trackId = state.currentTrack?.id,
+                    artworkUrl = state.currentTrack?.artworkUrl,
+                    isPlaying = state.isPlaying,
+                    bufferingToPlay = state.bufferingToPlay,
+                    transientInterruption =
+                        suppression == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS,
+                    isEndedOrStopped = playerState == Player.STATE_ENDED || playerState == Player.STATE_IDLE,
+                    hasActiveTrack = state.currentTrack != null && player.mediaItemCount > 0,
+                )
         }
 
-        private fun skipAfterError() {
-            val title = queueController.getOrNull(player.currentMediaItemIndex)?.title ?: "this song"
-            consecutiveFailures++
+        private fun reportPlaybackFailure() {
+            val track = queueController.getOrNull(player.currentMediaItemIndex)
+            if (recovery.defer(track)) return
+            val title = track?.title ?: "this song"
             // Stay on the current song instead of skipping away to a different track; allow immediate retry on tap.
             retryAttemptCount = 0
+            failedMediaId = track?.id
             _messages.tryEmit("Couldn't play \"$title\" — tap play to retry")
         }
 
@@ -440,58 +530,25 @@ class PlayerAdapter
                 if (retryAttemptCount >= MAX_TRACK_RETRIES) return@synchronized false
                 retryAttemptCount++
 
-                val isLocal = track.providerId == "local"
-                val position = player.currentPosition.coerceAtLeast(0L)
-                val playWhenReady = player.playWhenReady
-
-                // Final retry (or unreadable local file): rescue via alternate YouTube Music stream directly.
-                if (isLocal || retryAttemptCount >= MAX_TRACK_RETRIES) {
-                    rescueWithMetadataFallback(track, index, position, playWhenReady)
-                    return@synchronized true
-                }
-
-                // Retry 1: try fresh PRIMARY MP4/AAC (~200ms);
-                // Retry 2: drop PRIMARY and use NewPipe / PO-token fallback.
-                if (retryAttemptCount == 1) {
-                    streamResolver.preferAlternateFormat(track.providerId, track.id)
+                if (track.providerId == "local") {
+                    recovery.rescue(track, index, ::reportPlaybackFailure)
+                } else if (retryAttemptCount == 1 && PlayerMediaBridge.isConnectionError(error)) {
+                    recovery.rememberTimeout(track)
+                    player.prepare()
+                } else if (retryAttemptCount == 1) {
+                    recovery.retryFormat(track, index, error, retryAttemptCount)
                 } else {
-                    streamResolver.invalidate(track.providerId, track.id)
-                    if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
-                        streamResolver.preferFallback(track.providerId, track.id)
+                    val attempt = retryAttemptCount
+                    recovery.retry(track, attempt) {
+                        if (attempt >= MAX_TRACK_RETRIES) {
+                            recovery.rescue(track, index, ::reportPlaybackFailure)
+                        } else {
+                            recovery.retryFormat(track, index, error, attempt)
+                        }
                     }
                 }
-                val fresh = track.copy(streamUrl = track.streamUrl?.takeUnless { it.startsWith("http") })
-                queueController.replaceTrackAt(index, fresh)
-                player.replaceMediaItem(index, fresh.toMediaItem())
-                // Keep playing only if it was playing: an error while paused must not start the music.
-                player.seekTo(index, position)
-                player.prepare()
-                player.playWhenReady = playWhenReady
                 true
             }
-
-        private fun rescueWithMetadataFallback(
-            track: Track,
-            index: Int,
-            position: Long,
-            playWhenReady: Boolean,
-        ) {
-            scope.launch {
-                val fallbackUrl = withContext(Dispatchers.IO) { streamResolver.resolveFallbackByMetadata(track) }
-                if (fallbackUrl != null && queueController.getOrNull(index)?.id == track.id) {
-                    val rescued = track.copy(streamUrl = fallbackUrl)
-                    queueController.replaceTrackAt(index, rescued)
-                    // Pass fallbackUrl directly so PlayerMediaBridge doesn't discard expire= URLs.
-                    player.replaceMediaItem(index, PlayerMediaBridge.buildMediaItem(rescued, null, fallbackUrl))
-                    player.seekTo(index, position)
-                    player.prepare()
-                    player.playWhenReady = playWhenReady
-                } else {
-                    skipAfterError()
-                    updateState()
-                }
-            }
-        }
 
         private fun Track.toMediaItem(): MediaItem = PlayerMediaBridge.buildMediaItem(this, downloadedFiles[id])
 

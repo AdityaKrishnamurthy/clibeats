@@ -27,35 +27,25 @@ class NowPlayingLayoutTest {
                 layout.afterWaveformGap.value +
                 layout.volumeRowHeight.value +
                 bottomActions
-        val artworkSide = (heightDp - chrome).coerceAtMost(contentWidth).coerceAtLeast(0f)
+        val artworkSide = (heightDp - chrome).coerceAtMost(layout.artworkLimit.value).coerceAtLeast(0f)
         return artworkSide / contentWidth
     }
 
     @Test
-    fun `Nothing Phone 1 keeps spacious layout and nearly full-width album art`() {
-        val layout = nowPlayingLayout(411.dp, 852.dp)
-        assertThat(layout.horizontalPadding).isEqualTo(24.dp)
-        assertThat(layout.waveformFullHeight.value).isGreaterThan(165f)
-        assertThat(estimatedArtworkWidthFill(411f, 852f)).isAtLeast(0.92f)
+    fun `cover and waveform scale with safe height across navigation modes`() {
+        for ((width, height) in listOf(360 to 698, 360 to 726, 411 to 852, 432 to 920)) {
+            val layout = nowPlayingLayout(width.dp, height.dp)
+            assertThat(layout.artworkLimit.value).isWithin(0.1f).of(height * 0.4f)
+            assertThat(layout.waveformFullHeight.value).isWithin(0.1f).of(height * 0.22f)
+            assertThat(estimatedArtworkWidthFill(width.toFloat(), height.toFloat())).isAtLeast(0.78f)
+            assertThat(layout.playButtonSize.value).isAtLeast(64f)
+        }
     }
 
     @Test
-    fun `Realme 15 5G with 3-button nav bar keeps album art large and proportional`() {
-        val layout = nowPlayingLayout(360.dp, 698.dp)
-        assertThat(layout.horizontalPadding).isEqualTo(20.dp)
-        assertThat(layout.waveformFullHeight.value).isAtLeast(118f)
-        assertThat(layout.playButtonSize.value).isAtLeast(64f)
-        // Previously shrunk to ~61% of content width; now stays > 92% even with a 2-line title.
-        assertThat(estimatedArtworkWidthFill(360f, 698f)).isAtLeast(0.92f)
-    }
-
-    @Test
-    fun `Realme 15 5G with gesture nav bar fills full artwork width`() {
-        assertThat(estimatedArtworkWidthFill(360f, 726.dp.value)).isAtLeast(0.96f)
-    }
-
-    @Test
-    fun `large system font scale still preserves large album art on compact screens`() {
-        assertThat(estimatedArtworkWidthFill(360f, 698f, fontScale = 1.15f)).isAtLeast(0.88f)
+    fun `limits artwork on narrow phones and keeps controls usable with large type`() {
+        assertThat(nowPlayingLayout(320.dp, 900.dp).artworkLimit).isEqualTo(280.dp)
+        assertThat(estimatedArtworkWidthFill(360f, 698f, fontScale = 1.15f)).isAtLeast(0.70f)
+        assertThat(nowPlayingLayout(360.dp, 640.dp).waveformFullHeight.value).isAtLeast(140f)
     }
 }

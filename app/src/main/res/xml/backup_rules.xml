@@ -4,6 +4,7 @@
      downloaded audio files, and legacy Keystore-encrypted prefs are excluded. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="clibeats_secure_prefs.xml" />
+    <exclude domain="sharedpref" path="lock_art_device.xml" />
     <exclude domain="database" path="clibeats.db" />
     <exclude domain="database" path="clibeats.db-wal" />
     <exclude domain="database" path="clibeats.db-shm" />

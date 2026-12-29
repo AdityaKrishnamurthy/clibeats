@@ -50,17 +50,27 @@ class LyricsPrefetcher
                     .distinctUntilChanged { a, b -> a?.id == b?.id }
                     .collectLatest { track ->
                         track ?: return@collectLatest
+                        // Wait until the song itself has finished loading and is actively playing so
+                        // lyrics lookups never compete with stream resolution or initial audio buffering.
+                        val ready =
+                            playbackRepository.playbackState.first { state ->
+                                state.currentTrack?.id != track.id || (state.isPlaying && !state.bufferingToPlay)
+                            }
+                        if (ready.currentTrack?.id != track.id) return@collectLatest
                         // Don't wake the network radio to prefetch lyrics while screen is off or Battery Saver is on.
                         if (powerManager?.isInteractive == false) return@collectLatest
                         if (appPreferences?.batterySaver?.first() == true) return@collectLatest
                         delay(SETTLE_MS)
+                        val settled = playbackRepository.playbackState.value
+                        if (settled.currentTrack?.id != track.id || !settled.isPlaying) return@collectLatest
                         if (powerManager?.isInteractive == false) return@collectLatest
                         if (appPreferences?.batterySaver?.first() == true) return@collectLatest
                         runCatching {
                             if (track.providerId == LOCAL_PROVIDER) {
                                 localLyrics.lyricsFor(track)
                             } else {
-                                onlineLyrics.lyricsFor(track)
+                                // Enforce syllable > line > plain priority in background prefetch too.
+                                onlineLyrics.lyricsFor(track, preferSyllables = true)
                             }
                         }
                     }
@@ -68,7 +78,7 @@ class LyricsPrefetcher
         }
 
         private companion object {
-            const val SETTLE_MS = 1_500L
+            const val SETTLE_MS = 1_000L
             const val LOCAL_PROVIDER = "local"
         }
     }

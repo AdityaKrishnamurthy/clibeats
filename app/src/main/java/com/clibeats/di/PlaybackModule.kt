@@ -3,6 +3,7 @@
 package com.clibeats.di
 
 import android.content.Context
+import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -11,41 +12,46 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.FormatHolder
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioOffloadSupportProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import com.clibeats.data.cache.MediaCaches
 import com.clibeats.data.local.dao.DownloadedTrackDao
 import com.clibeats.data.network.StreamQualityPolicy
 import com.clibeats.data.provider.youtube.VisionOsStreamResolver
 import com.clibeats.playback.AutomixFader
+import com.clibeats.playback.ChunkedHttpDataSource
 import com.clibeats.playback.DeferredDataSourceFactory
 import com.clibeats.playback.LocalOrRemoteMediaSourceFactory
 import com.clibeats.playback.PcmEqualizer
+import com.clibeats.playback.PrecisionController
+import com.clibeats.playback.PrecisionSink
 import com.clibeats.playback.StreamResolver
 import com.clibeats.playback.TrackUriResolver
+import com.clibeats.playback.highResolution
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
+import javax.inject.Named
 import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
 object PlaybackModule {
-    private const val MIN_BUFFER_MS = 15_000
-    private const val MAX_BUFFER_MS = 50_000
-    private const val BUFFER_FOR_PLAYBACK_MS = 100
-
-    // After a stall, wait for 0.75 s of audio before resuming so playback recovers quickly without stuttering.
-    private const val BUFFER_AFTER_REBUFFER_MS = 750
-
     @Provides
     @Singleton
     fun provideAudioAttributes(): AudioAttributes =
@@ -60,30 +66,36 @@ object PlaybackModule {
     fun provideExoPlayer(
         @ApplicationContext context: Context,
         audioAttributes: AudioAttributes,
-        okHttpClient: OkHttpClient,
+        @Named(NetworkModule.MEDIA_STREAMING_QUALIFIER) okHttpClient: OkHttpClient,
         streamResolver: dagger.Lazy<StreamResolver>,
         mediaCaches: dagger.Lazy<MediaCaches>,
         downloadedTrackDao: dagger.Lazy<DownloadedTrackDao>,
         streamQualityPolicy: StreamQualityPolicy,
         equalizer: PcmEqualizer,
         automix: AutomixFader,
+        precision: PrecisionController,
     ): ExoPlayer {
-        // Start playback after 0.3s of audio instead of Media3's 2.5s default.
+        // Start audio in ~100 ms and continuously buffer up to 5 minutes (capped at 16 MB) so
+        // typical 3-5 min songs cache 100% in the first second instead of stalling mid-song on idle sockets.
         val loadControl =
             DefaultLoadControl.Builder()
+                .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
                 .setBufferDurationsMs(
                     MIN_BUFFER_MS,
                     MAX_BUFFER_MS,
-                    BUFFER_FOR_PLAYBACK_MS,
-                    BUFFER_AFTER_REBUFFER_MS,
+                    START_BUFFER_MS,
+                    REBUFFER_MS,
                 )
-                .setPrioritizeTimeOverSizeThresholds(true)
+                .setTargetBufferBytes(TARGET_BUFFER_BYTES)
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build()
-        // Reuse the app's OkHttp pool with the VisionOS client User-Agent so YouTube CDN nodes
-        // accept full-song streams with HTTP 200 (zero 403s) and keep warm TLS/HTTP2 sessions.
+        // Reuse the app's OkHttp pool with the VisionOS client User-Agent and 512 KB range chunks so
+        // YouTube CDN nodes burst at full speed (~5 MB/s) instead of throttling unbounded GETs.
         val httpFactory =
-            OkHttpDataSource.Factory(okHttpClient)
-                .setUserAgent(VisionOsStreamResolver.currentUserAgent())
+            ChunkedHttpDataSource.Factory(
+                OkHttpDataSource.Factory(okHttpClient)
+                    .setUserAgent(VisionOsStreamResolver.currentUserAgent()),
+            )
         // The resolver can also answer with a downloaded or cached file (file://), which plain HTTP can't
         // open; DefaultDataSource opens files itself and hands http(s) to the OkHttp factory.
         val resolvingFactory =
@@ -108,6 +120,7 @@ object PlaybackModule {
             LocalOrRemoteMediaSourceFactory(
                 local = DefaultMediaSourceFactory(DefaultDataSource.Factory(context)),
                 remote = DefaultMediaSourceFactory(cachedFactory),
+                recovery = DefaultMediaSourceFactory(resolvingFactory),
             )
         val renderersFactory =
             object : DefaultRenderersFactory(context) {
@@ -117,10 +130,39 @@ object PlaybackModule {
                     enableAudioTrackPlaybackParams: Boolean,
                 ): AudioSink =
                     DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(true)
                         .setAudioProcessors(arrayOf(equalizer, automix))
                         .setAudioOffloadSupportProvider(DefaultAudioOffloadSupportProvider(context))
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                         .build()
+
+                override fun buildAudioRenderers(
+                    context: Context,
+                    extensionRendererMode: Int,
+                    mediaCodecSelector: MediaCodecSelector,
+                    enableDecoderFallback: Boolean,
+                    audioSink: AudioSink,
+                    eventHandler: Handler,
+                    eventListener: AudioRendererEventListener,
+                    out: ArrayList<Renderer>,
+                ) {
+                    val sink = PrecisionSink(audioSink, precision, arrayOf(equalizer, automix))
+                    out.add(
+                        object : MediaCodecAudioRenderer(
+                            context,
+                            mediaCodecSelector,
+                            enableDecoderFallback,
+                            eventHandler,
+                            eventListener,
+                            sink,
+                        ) {
+                            override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
+                                sink.highResolutionSource = formatHolder.format?.highResolution() == true
+                                return super.onInputFormatChanged(formatHolder)
+                            }
+                        },
+                    )
+                }
             }
         return ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -128,6 +170,12 @@ object PlaybackModule {
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
-            .build()
+            .build().also(precision::attach)
     }
+
+    private const val MIN_BUFFER_MS = 180_000
+    private const val MAX_BUFFER_MS = 300_000
+    private const val START_BUFFER_MS = 100
+    private const val REBUFFER_MS = 500
+    private const val TARGET_BUFFER_BYTES = 16 * 1024 * 1024
 }
