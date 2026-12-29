@@ -133,6 +133,19 @@ class MediaCaches
                 refreshUsage()
             }
 
+        /**
+         * Drops every cached span for [trackId] (all quality tiers), so a stream-error retry
+         * refetches from byte 0 with a fresh URL instead of resuming behind a partial span
+         * (e.g. a prebuffered head) whose continuation the CDN keeps rejecting.
+         */
+        fun evictTrackStream(trackId: String) {
+            runCatching {
+                trackStreamCacheKeys(songCache.keys, trackId).forEach { key ->
+                    runCatching { songCache.removeResource(key) }
+                }
+            }
+        }
+
         suspend fun clearArtwork() =
             withContext(Dispatchers.IO) {
                 imageLoader.get().diskCache?.clear()
@@ -148,6 +161,12 @@ class MediaCaches
             private const val TRIM_SETTLE_MS = 500L
         }
     }
+
+/** Cache keys belonging to [trackId]: the placeholder key, optionally with a `#tier` suffix. */
+internal fun trackStreamCacheKeys(
+    keys: Set<String>,
+    trackId: String,
+): List<String> = keys.filter { it.endsWith("id=$trackId") || it.contains("id=$trackId#") }
 
 /** LRU evictor like Media3's, but the limit can change at runtime. */
 internal class AdjustableLruEvictor(

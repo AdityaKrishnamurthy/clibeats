@@ -4,6 +4,7 @@ package com.clibeats.data.provider.youtube
 
 import com.clibeats.data.network.awaitText
 import com.clibeats.data.provider.dto.UserLocale
+import com.clibeats.di.NetworkModule
 import com.clibeats.domain.model.StreamTier
 import com.clibeats.util.DiagnosticLogger
 import kotlinx.coroutines.CancellationException
@@ -29,6 +30,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.security.SecureRandom
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
 
 /**
@@ -41,7 +43,7 @@ import javax.inject.Singleton
 class VisionOsStreamResolver
     @Inject
     constructor(
-        private val okHttpClient: OkHttpClient,
+        @Named(NetworkModule.STREAM_RESOLVE_QUALIFIER) private val okHttpClient: OkHttpClient,
         private val json: Json,
     ) {
         private val warmScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

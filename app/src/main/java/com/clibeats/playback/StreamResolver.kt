@@ -1,4 +1,4 @@
-@file:Suppress("ForbiddenImport")
+@file:Suppress("ForbiddenImport", "TooManyFunctions")
 
 package com.clibeats.playback
 
@@ -15,12 +15,14 @@ import com.clibeats.domain.provider.ProviderResult
 import com.clibeats.util.DiagnosticLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -190,6 +192,14 @@ class StreamResolver
         ): String {
             val yt = providerRegistry.getProvider(track.providerId) as? YouTubeMusicProvider
             return yt?.cachedUserAgent(track.id, streamUrl) ?: VisionOsStreamResolver.currentUserAgent()
+        }
+
+        internal fun cancelPrebuffer(trackId: String) {
+            streamPrebufferer?.cancelFor(trackId)
+        }
+
+        internal suspend fun evictFailedStream(id: String) {
+            withContext(Dispatchers.IO) { runCatching { mediaCaches.get().evictTrackStream(id) } }
         }
 
         fun preferFallback(

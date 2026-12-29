@@ -38,9 +38,12 @@ class TrackUriResolver(
         val resolved =
             runBlocking {
                 // 1. Check durable offline downloads
-                downloadedTrackDao?.get()?.getById(trackId)?.let { entity ->
+                val downloads = downloadedTrackDao.takeUnless { isRecovery(uri) }
+                downloads?.get()?.getById(trackId)?.let { entity ->
                     val file = File(entity.filePath)
-                    if (file.exists()) return@runBlocking Uri.fromFile(file) to null
+                    if (file.isFile && file.canRead() && file.length() > 0L) {
+                        return@runBlocking Uri.fromFile(file) to null
+                    }
                 }
 
                 // 2. Resolve stream URL + matching client User-Agent (eliminates CDN 403s)
@@ -48,6 +51,7 @@ class TrackUriResolver(
                     val startMs = System.currentTimeMillis()
                     val track = placeholderTrack(trackId, providerId, title, artist)
                     val resolver = streamResolver.get()
+                    resolver.cancelPrebuffer(trackId)
                     resolver.resolve(track).streamUrl?.let { url ->
                         val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
                         com.clibeats.util.DiagnosticLogger.logResolveLatency(trackId, providerId, elapsed)
@@ -73,13 +77,19 @@ class TrackUriResolver(
     companion object {
         const val SCHEME = "clibeats"
 
-        fun placeholderUri(track: Track): Uri =
+        fun isRecovery(uri: Uri?): Boolean = uri?.scheme == SCHEME && uri.getQueryParameter("recovery") == "1"
+
+        fun placeholderUri(
+            track: Track,
+            recovery: Boolean = false,
+        ): Uri =
             Uri.Builder()
                 .scheme(SCHEME)
                 .authority("track")
                 .appendQueryParameter("p", track.providerId)
                 .appendQueryParameter("id", track.id)
                 .apply {
+                    if (recovery) appendQueryParameter("recovery", "1")
                     if (track.title.isNotBlank()) appendQueryParameter("t", track.title)
                     if (track.artist.isNotBlank()) appendQueryParameter("a", track.artist)
                 }
