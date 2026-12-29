@@ -11,10 +11,10 @@ import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.clibeats.data.cache.MediaCaches
 import com.clibeats.data.network.StreamQualityPolicy
+import com.clibeats.di.NetworkModule
 import com.clibeats.domain.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.clibeats.di.NetworkModule
 import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject

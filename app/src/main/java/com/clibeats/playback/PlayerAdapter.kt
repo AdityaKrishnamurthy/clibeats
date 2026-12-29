@@ -1,5 +1,5 @@
 // ForbiddenImport: playback engine implementation imports are legitimate
-@file:Suppress("ForbiddenImport", "TooManyFunctions", "ReturnCount")
+@file:Suppress("ForbiddenImport", "TooManyFunctions", "ReturnCount", "LargeClass")
 
 package com.clibeats.playback
 
@@ -167,13 +167,15 @@ class PlayerAdapter
 
                     override fun onPlayerError(error: PlaybackException) {
                         lastErrorRetryable = PlayerMediaBridge.isRetryableError(error)
+                        val cause =
+                            "${error.cause?.javaClass?.simpleName}: ${error.cause?.message ?: error.message}"
                         DiagnosticLogger.logError(
                             "player",
                             "MEDIA_ERROR",
                             "code=${PlaybackException.getErrorCodeName(error.errorCode)}(${error.errorCode}) " +
-                                "cause=${error.cause?.javaClass?.simpleName}: ${error.cause?.message ?: error.message} " +
-                                "pos=${player.currentPosition} buf=${player.bufferedPosition} " +
-                                "attempt=$retryAttemptCount track=${player.currentMediaItem?.mediaId}",
+                                "cause=$cause pos=${player.currentPosition} " +
+                                "buf=${player.bufferedPosition} attempt=$retryAttemptCount " +
+                                "track=${player.currentMediaItem?.mediaId}",
                         )
                         if (retryAfterStreamError(error)) return
                         skipAfterError()
@@ -502,7 +504,12 @@ class PlayerAdapter
         ) {
             evictTrackCache(fresh.id)
             queueController.replaceTrackAt(index, fresh)
-            val item = if (directUrl != null) PlayerMediaBridge.buildMediaItem(fresh, null, directUrl) else fresh.toMediaItem()
+            val item =
+                if (directUrl != null) {
+                    PlayerMediaBridge.buildMediaItem(fresh, null, directUrl)
+                } else {
+                    fresh.toMediaItem()
+                }
             player.replaceMediaItem(index, item)
             // Keep playing only if it was playing: an error while paused must not start the music.
             player.seekTo(index, position)
@@ -557,8 +564,10 @@ class PlayerAdapter
                         scope.launch {
                             delay(SECOND_RETRY_DELAY_MS)
                             synchronized(queueController) {
-                                if (queueController.getOrNull(index)?.id == track.id &&
-                                    player.currentMediaItem?.mediaId == track.id) {
+                                val stillCurrent =
+                                    queueController.getOrNull(index)?.id == track.id &&
+                                        player.currentMediaItem?.mediaId == track.id
+                                if (stillCurrent) {
                                     replaceAndResume(index, fresh, position, playWhenReady)
                                 }
                             }
